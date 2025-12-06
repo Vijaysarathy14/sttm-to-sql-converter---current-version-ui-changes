@@ -1,0 +1,5 @@
+{
+  "name": "STTM to SQL Converter - current version UI changes",
+  "description": "Automate the conversion of SAP BW Source-to-Target Mappings (STTM) into a single, consolidated SQL script. The system is designed to handle direct mappings, formula-based transformations, and complex ABAP routines.",
+  "requestFramePermissions": []
+}
