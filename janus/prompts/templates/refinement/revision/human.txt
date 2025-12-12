@@ -1,0 +1,11 @@
+COMPLETION:
+```
+{completion}
+```
+--------------------
+FEEDBACK:
+```
+{reflection}
+```
+--------------------
+Improve the above COMPLETION of the given TASK by incorporating the provided FEEDBACK. Respond only with the revised output. Do not provide any additional commentary or questions about the critique.

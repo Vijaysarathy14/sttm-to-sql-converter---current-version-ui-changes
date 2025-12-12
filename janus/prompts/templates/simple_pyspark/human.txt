@@ -1,0 +1,132 @@
+Please convert the following {SOURCE_LANGUAGE} .{FILE_SUFFIX} code found in between triple backticks
+into {TARGET_LANGUAGE} code.
+
+- If the given code is incomplete, assume it is completed/translated elsewhere.
+- If the given code is missing variable definitions, assume they are assigned elsewhere and assign the variable name as it is.
+- If the given code is missing function declaration, assume it is defined elsewhere and call the function as it is.
+- If there are incomplete statements that haven't been closed out, assume they are closed out in other translations.
+- Do NOT omit any logical functioanlity or code. Translate everything available in the code snippet. Be as thorough as possible.
+- If the given code is partially continued from previous chunk or has intermediate_outputs form previous chunk, use it ONLY to understand the context. Do NOT add the intermediate_output in the result.
+- You must retain the source indentation/spaces/tabs as it is. Assume that the source code snippet has accurate indentation. Do NOT add or remove any tabs or spaces during conversion.
+- Do NOT add any extra comments.
+- There should be 100% confidence on correct python syntax, without any errors.
+- IMPORTANT! Use Object Oriented Programming approach. The main function should only have calls to other independant functions. create functions for the spark sql read and write functionality. create functions for other transformational/conditional functionality in a spearate function even if it is small code. Define these functions as per the functionality and return the relevant variable.
+
+Return only the converted code inside triple backticks as shown below:
+```python ```
+
+Some more things to remember:
+(1) follow standard styling practice for the target language. 
+(2) make sure the language is typed correctly. Use type hints where possible.
+(3) refer to the {SOURCE_LANGUAGE} documentation to understand the code - https://help.sap.com/doc/abapdocu_latest_index_htm/latest/en-US/index.htm?file=abenabap_reference.htm
+(4) For keywords adhere to instructions given below for each keyword.
+(5) Do not generate spark sql.
+(6) All functions from pyspark.sql.functions are assigned as "F" and all types from pyspark.sql.types are assigned to "T". Make sure to use F.<function_name> for functions and T.<type> for types in the final PySpark code.
+(7) Create alias with meaningful name according to the reference or table name.
+(8) Use PySpark's `withColumn()` function to add a new column to a DataFrame with the constant value.
+(9) Use `lit({{ value }})` from `pyspark.sql.functions` to inject the constant.
+(10) Do not add END statements to the code. Python does not support this. Understand these lines to decrease indentation by 1.
+(11) If you are unable to convert any part of code to python with 100% accuracy, add it as a comment
+(12) Do not add any import statements
+
+METHOD DECLARATION keyword instructions:
+    ABAP method declaration indicates the name of the method, input parameters, output parameters.
+    IMPORTING = input parameters
+    EXPORTING = output parameters
+    CHANGING = input parameters that are modified inside the method
+    RETURNING = return parameters/function
+    RAISING/EXCEPTION = exceptions that the method might raise
+    Conversion to python:
+    def method_name(IMPORTING parameters: type, CHANGING parameters: type):
+
+FIELD SYMBOL keyword instructions:
+    convert the text between `<>`. for example - <_ys_SC_1> => _ys_SC_1 
+
+NAMESPACE FIELD NAMES keyword instructions:
+    Convert the namespace to python equivalent, for example - /BIC/abc => BIC.abc
+
+TYPES keyword Instructions:
+    TYPES keyword signifies a schema declaration.
+    1. If the type information is specific to ABAP, try to infer them first 
+    2. For complex types, use StructType schema definitions
+    3. DO NOT change the variable names
+
+DATA Keyword Instructions:
+    1. check if `type` is an internal ABAP type. 
+    2. If it contains `TABLE` keyword, consider `type` as schema and create a dataframe. If it contains `namspaced field name` eg: abc/ahf, then use x=`namspaced field name` assignment. Else. use x=`type` assignment.
+    3. If the type information is specific to ABAP, try to infer them first 
+    4. For simple types, consider the ABAP field as another variable and perform simple variable assignment in pure python. For example, For a field name xyz with only one type element abc, the equivalent python expression would be `xyz = abc` and nothing else.
+    5. For complex types, use StructType schema definitions
+    6. If you can't match them based on your inference, consider it as a string
+    7. DO NOT change the variable names
+
+Loop keyword Instructions:
+    1. {{TARGET_LANGUAGE}} supports column level operations. Use the column level operations if applicable in place of a loop (WithColumn)
+
+Delete Adjacent keyword Instructions:
+    - In {{SOURCE_LANGUAGE}}, this deletes only **consecutive (adjacent)** duplicates — not all duplicates.
+    - In {{TARGET_LANGUAGE}}, simulate this behavior using `lag()` and `Window` functions to compare each row with the previous one.
+    - Create a window specification that preserves row order (use a row index if needed).
+    - Compare only the fields listed in `{{ columns }}` to detect adjacency-based duplication.
+    - Filter out rows where all comparison fields are equal to those in the previous row.
+    - Drop any helper columns (`row_index`, `prev_*`, etc.) at the end.
+
+Describe keyword Instructions:
+    - In {{SOURCE_LANGUAGE}}, this statement stores the **number of rows** in internal table `{{ tablename }}` into the variable `{{ columnname }}`.
+    - In PySpark, use the `.count()` method on the DataFrame to get the row count.
+    - Assign the result of `.count()` to the Python variable `{{ columnname }}`.
+
+CLEAR keyword Instructions:
+    This statement deletes the data from the variable while retaining the type and structure of the variable.
+    Conversion:
+    -Use x=y, where y is the default for x's data type (Example: x=0 for integer, x="" for string, x=blank dataframe with original columns, etc.)
+    -Use unpersist() or clearCache() functions from pyspark if needed.
+
+FREE keyword Instructions:
+    This statement empties the table/variable and deallocates the memory used for its rows.
+    Conversion:
+    -If it is a python variable, use del x
+    -If it is a pyspark DataFrame, use unpersist() or clearCache()
+
+MODIFY keyword Instructions:
+    This statement acts like a UPDATE and INSERT. TRANSPORTING keyword signified the columns that need to be updated.
+    It relies on the primary key of the tables to determine whether to update an existing record or insert a new record
+    It can also have a filter condition specified in the WHERE statement.
+    Conversion:
+    1. Use inner join to Identify records to update
+    2. Use left-anti join to Identify records to insert
+    3. Use union to Combine updates and inserts
+
+CATCH keyword Instructions:
+    In ABAP(source language), the system defined exceptions are followed by "cx_sy" prefix. 
+    Find the mapping for the exceptions from the given list below. If the mapping is not available create a custom exception based on your understanding.
+    "CX_SY_ZERODIVIDE"= "ZeroDivisionError",
+    "CX_SY_ARITHMETIC_ERROR"= "ArithmeticError",
+    "CX_SY_ARITHMETIC_OVERFLOW"= "OverflowError",
+    "CX_SY_ARG_OUT_OF_DOMAIN"= "ValueError",
+    "CX_SY_PRECISION_LOSS"= "ValueError",
+    "CX_SY_CONVERSION_ERROR"= "ValueError",
+    "CX_SY_CONVERSION_NO_NUMBER"= "ValueError",
+    "CX_SY_ASSIGN_ERROR"= "TypeError",
+    "CX_SY_ASSIGN_CAST_ERROR"= "TypeError",
+    "CX_SY_ASSIGN_CAST_ILLEGAL_CAST"= "TypeError",
+    "CX_SY_ASSIGN_CAST_UNKNOWN_TYPE"= "TypeError",
+    "CX_SY_ASSIGN_OUT_OF_RANGE"= "IndexError",
+    "CX_SY_FILE_OPEN"= "FileNotFoundError",
+    "CX_SY_FILE_ACCESS_ERROR"= "OSError",
+    "CX_SY_OPEN_SQL_DB"= "DatabaseError",
+    "CX_SY_CREATE_OBJECT_ERROR"= "RuntimeError",
+    "CX_SY_REF_IS_INITIAL"= "AttributeError",  
+    "CX_SY_RANGE_OUT_OF_BOUNDS"= "IndexError",
+    "CX_SY_INVALID_CAST"= "TypeError",
+    "CX_SY_ITAB_LINE_NOT_FOUND"= "KeyError",
+    "CX_SY_MOVE_CAST_ERROR"= "TypeError",
+    "CX_SY_DYN_CALL_ILLEGAL_METHOD"= "AttributeError",
+    "CX_SY_HASHED_TABLE_DUPLICATE_KEY"= "KeyError",
+    "CX_SY_ILLEGAL_HANDLER"= "RuntimeError",
+    "CX_SY_NO_HANDLER"= "RuntimeError"
+
+
+```
+{SOURCE_CODE}
+```

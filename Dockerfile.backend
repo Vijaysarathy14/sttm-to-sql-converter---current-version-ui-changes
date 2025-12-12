@@ -1,0 +1,31 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+# Copy requirements
+
+COPY config/requirements.txt ./requirements.txt
+COPY config/ ./config/
+COPY utility/ ./utility/
+COPY janus/ ./janus/
+RUN pip install --upgrade pip
+COPY config/git_installation.sh ./git_installation.sh
+RUN chmod +x git_installation.sh && ./git_installation.sh && rm git_installation.sh
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copy code
+COPY backend/ ./backend/
+COPY src/ ./src/
+
+
+# Set Python path
+ENV PYTHONPATH=/app
+
+# Expose port (App Service uses $PORT)
+EXPOSE 5715
+ENV PORT=5715
+
+# Unbuffered output
+ENV PYTHONUNBUFFERED=1
+
+# Run backend server
+CMD ["python", "-u", "backend/backend_server.py"]

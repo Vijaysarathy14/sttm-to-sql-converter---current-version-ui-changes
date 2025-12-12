@@ -1,0 +1,20 @@
+llm:
+  provider: "azure_openai"
+  model: "gpt-4o-mini"
+  temperature: 0
+  max_tokens: 2024
+
+janus:
+  source_language: "abap"
+  target_language: "sql"
+  target_version: "4.0.0"
+  splitter_type: "ast-strict"
+  prompt_templates: ["simple_sql"]
+  max_prompts: 5
+
+system:
+  # Note: temp_dir and output_dir are now managed by TempDirectoryManager
+  # These values are kept for backward compatibility but are not used
+  temp_dir: "managed_by_temp_directory_manager"
+  output_dir: "managed_by_temp_directory_manager"
+  verbose: true

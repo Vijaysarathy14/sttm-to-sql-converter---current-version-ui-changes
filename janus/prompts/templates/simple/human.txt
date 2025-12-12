@@ -1,0 +1,16 @@
+Please convert the following {SOURCE_LANGUAGE} .{FILE_SUFFIX} code found in between triple backticks
+into {TARGET_LANGUAGE} code.
+
+- If the given code is incomplete, assume it is completed/translated elsewhere.
+- If the given code is missing variable definitions, assume they are assigned elsewhere and assign the variable name as it is.
+- If the given code is missing function declaration, assume it is defined elsewhere and call the function as it is.
+- If there are incomplete statements that haven't been closed out, assume they are closed out in other translations.
+- Do NOT omit any logical functioanlity or code. Translate everything available in the code snippet. Be as thorough as possible.
+- If the given code is partially continued from previous chunk or has intermediate_outputs form previous chunk, use it ONLY to understand the context. Do NOT add the intermediate_output in the result.
+- You must retain the source indentation/spaces/tabs as it is. Assume that the source code snippet has accurate indentation. Do NOT add or remove any tabs or spaces during conversion.
+- Do NOT add any extra comments.
+- There should be 100% confidence on correct syntax, without any errors.
+
+```
+{SOURCE_CODE}
+```

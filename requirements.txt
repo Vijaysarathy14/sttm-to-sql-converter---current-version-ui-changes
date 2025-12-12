@@ -1,0 +1,8 @@
+Flask
+Flask-Cors
+pandas
+sqlglot
+cryptography
+aenum
+tree-sitter
+langchain-unstructured

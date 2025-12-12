@@ -1,0 +1,27 @@
+Please convert the following {SOURCE_LANGUAGE} .{FILE_SUFFIX} code found in between triple backticks
+into {TARGET_LANGUAGE} code.
+
+Only focus on translating SELECT queries; ignore other functions, methods, or variable declarations. Follow these conditions strictly:
+- Convert any table column naming pattern containing '/' into '_' for all occurrences in the SQL.
+- All table and column names must use uppercase letters with underscores (_) as separators (e.g., /BIC/BWMATMANU -> BIC_BWMATMANU, /BIC/PBWMATMANU -> BIC_PBWMATMANU).
+- Always include every column referenced in the WHERE clause (including both sides of comparisons and literals) in the SELECT clause projection.
+- SELECT clause must contain all the columns/fields referenced in that query as shown in the example below:
+    ABAP code: select a into b from tbl1 where d = TRAN_STRUCTURE-zzean11 and e = 'BASE'.
+    Converted result: select a,d,e from tbl1 where d = TRAN_STRUCTURE-zzean11 and e = 'BASE'.
+    Explanation: columns a,d,e are referenced in query and hence need to be added to the select clause.
+- If the ABAP SELECT statement fetches a single record (like SELECT ... INTO or READ TABLE), convert it to "SELECT TOP 1 ..." in SQL Server syntax.
+- Do not store the SELECT statement result anywhere; do not use INTO or variables inside SELECT statements. Do not include '@' symbols inside SELECT statements.
+- If a WHERE clause compares two columns, convert it into a subquery format. Example: "WHERE /bic/bw_eanupc = TRAN_STRUCTURE-zzean11" → "WHERE BIC_BW_EANUPC IN (SELECT zzean11 FROM TRAN_STRUCTURE)".
+- Combine all SELECT statements with subqueries and joins as needed into a single inline SQL query.
+- Ensure consistent uppercase SQL keywords and identifiers.
+
+- Skip any other error or exception handling logic.
+- Do not add INTO keywords in SELECT statements; assume the result will be stored or handled elsewhere.
+- Ensure 100% syntactically correct SQL Server SQL.
+- If there are no table names or column names in the original abap query, do not add dummy table or column names in the converted result.
+
+Return only the inline SQL SELECT statement(s) that satisfy these conditions.
+
+```
+{SOURCE_CODE}
+```

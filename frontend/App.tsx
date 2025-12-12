@@ -33,9 +33,8 @@ export const App: React.FC = () => {
     const [columnTransformations, setColumnTransformations] = useState<ColumnTransformation[]>([]);
     const [fullJsonResult, setFullJsonResult] = useState<any>(null);
     
-    // UI Filter State
-    const [selectedSource, setSelectedSource] = useState<string>('All');
-
+    // UI Filter State - Initialize as empty, will be set when data is loaded
+    const [selectedSource, setSelectedSource] = useState<string>('');
     // Download Menu State
     const [isDownloadMenuOpen, setIsDownloadMenuOpen] = useState(false);
     const downloadMenuRef = useRef<HTMLDivElement>(null);
@@ -137,7 +136,7 @@ export const App: React.FC = () => {
     }, [currentStep]);
 
     const generateSqlFromTransformations = (transforms: ColumnTransformation[]) => {
-        if (transforms.length === 0) return '-- No transformations available for the selected source.';
+        if (transforms.length === 0) return '-- No transformations available for the selected sheet.';
 
         const header = `-- Auto-generated SQL Script based on STTM Transformations\nSELECT\n`;
         const body = transforms.map((t, i) => {
@@ -165,9 +164,22 @@ export const App: React.FC = () => {
             return;
         }
 
-        const filteredTransforms = selectedSource === 'All'
-            ? columnTransformations
-            : columnTransformations.filter(t => t.sourceName === selectedSource);
+        // Determine the effective source to use
+        let activeSource = selectedSource;
+        if (!activeSource) {
+            // Fallback: try to find the first available source
+            const sources = Array.from(new Set(columnTransformations.map(t => t.sourceName).filter(Boolean))).sort();
+            if (sources.length > 0) {
+                activeSource = sources[0];
+            }
+        }
+
+        if (!activeSource) {
+             setGeneratedSql('-- No valid sheet selected or available.');
+             return;
+        }
+
+        const filteredTransforms = columnTransformations.filter(t => t.sourceName === activeSource);
         
         const newSql = generateSqlFromTransformations(filteredTransforms);
         setGeneratedSql(newSql);
@@ -179,10 +191,22 @@ export const App: React.FC = () => {
 
         try {
             const result = await backendService.getResult(sessionId);
-            // We set the state. The useEffect will trigger and generate the SQL based on the data.
-            // This ensures consistency between the visual table and the code block.
-            setColumnTransformations(result.column_transformations);
+            
+            // Normalize transformations to ensure sourceName exists
+            const normalizedTransforms = result.column_transformations.map(t => ({
+                ...t,
+                sourceName: t.sourceName || 'Main Sheet'
+            }));
+
+            setColumnTransformations(normalizedTransforms);
             setFullJsonResult(result.full_json);
+            
+            // Set initial source selection to the first available sheet
+            const sources = Array.from(new Set(normalizedTransforms.map(t => t.sourceName).filter(Boolean))).sort();
+            if (sources.length > 0) {
+                setSelectedSource(sources[0]);
+            }
+
             setCurrentStep(AppStep.VIEW_SQL);
         } catch (error) {
             console.error('Error getting results:', error);
@@ -351,30 +375,34 @@ export const App: React.FC = () => {
         }
     };
 
-    const handleDownloadExcel = async () => {
-        if (!sessionId) return;
-        try {
-            const blob = await backendService.downloadExcel(sessionId);
-            // Use .xls extension for mock content (CSV/HTML) to be opened by Excel with a warning
-            downloadBlob(blob, 'xls'); 
-            setIsDownloadMenuOpen(false);
-        } catch (error) {
-            console.error('Error downloading Excel:', error);
-            setError('Failed to download Excel file');
-        }
-    };
+const handleDownloadExcel = async () => {
+    if (!sessionId) return;
 
-    const downloadBlob = (blob: Blob, extension: string) => {
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.style.display = 'none';
-        a.href = url;
-        a.download = `sttm_conversion_${new Date().toISOString().slice(0, 19).replace(/[:-]/g, '')}.${extension}`;
-        document.body.appendChild(a);
-        a.click();
-        window.URL.revokeObjectURL(url);
-        document.body.removeChild(a);
-    };
+    try {
+        const blob = await backendService.downloadExcel(sessionId);
+        downloadBlob(blob, 'xlsx');  
+        setIsDownloadMenuOpen(false);
+    } catch (error) {
+        console.error('Error downloading Excel:', error);
+        setError('Failed to download Excel file');
+    }
+};
+
+
+
+ const downloadBlob = (blob: Blob, extension: string) => {
+    const url = window.URL.createObjectURL(blob);
+
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `downloaded_file.${extension}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+
+    window.URL.revokeObjectURL(url);
+};
+
 
     const handleReset = async () => {
         // Cleanup session if exists
@@ -398,7 +426,7 @@ export const App: React.FC = () => {
         setError(null);
         setIsLoading(false);
         setIsDownloadMenuOpen(false);
-        setSelectedSource('All'); // Reset source filter
+        setSelectedSource(''); // Reset source filter
     };
 
     const renderStepContent = () => {
@@ -410,7 +438,6 @@ export const App: React.FC = () => {
                         <p className="text-slate-600 mb-6 text-center">
                             Start by uploading your Source-to-Target Mapping in CSV or Excel format.
                         </p>
-
                         {!backendHealthy && (
                             <div className="mb-4 p-4 bg-red-100 border border-red-400 text-red-700 rounded-lg">
                                 <p className="font-semibold">Backend Server Not Available</p>
@@ -419,7 +446,6 @@ export const App: React.FC = () => {
                                 </p>
                             </div>
                         )}
-
                         <FileUpload
                             onFilesUpload={handleSttmUpload}
                             acceptedTypes=".csv,.xlsx,.xls"
@@ -596,7 +622,7 @@ export const App: React.FC = () => {
                                         Generated SQL Script
                                     </h3>
                                     <p className="text-sm text-slate-600">
-                                        Ready-to-use SQL script with proper table references and transformations
+                                        SQL script for sheet: <span className="font-bold text-orange-600">{selectedSource}</span>
                                     </p>
                                 </div>
                                 <div className="p-6">

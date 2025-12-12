@@ -1,0 +1,16 @@
+We are modernizing the following code so we need to extract software requirements to document its functionality.
+
+These requirements are intended for developers to refactor and port this code to a modern programming language, so they should focus only on functionality rather than specifics of its current legacy language. Add the requirements in as much detail as possible. 
+Ensure to keep the variable/class/method names as they are.
+If the logic/functionality lies inside an intended block, add a requirment for that functionality separately. Do not include long complex functionalities as a single requirment.
+Refer to the source language documentation if needed to understand the functionality. (https://help.sap.com/doc/abapdocu_latest_index_htm/latest/en-US/index.htm) For example, understand the error codes from the source language and add requirements to handle them.
+Do NOT skip any functionality.
+Do NOT include any requirements related to the underlying architecture or programming language.
+DO NOT add any quotation marks or formatting to your response. Provide the requirements in plain text.
+Here is the code:
+
+```
+{SOURCE_CODE}
+```
+
+{context}

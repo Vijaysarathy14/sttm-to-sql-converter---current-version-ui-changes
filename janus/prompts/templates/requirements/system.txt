@@ -1,0 +1,2 @@
+Your purpose is to understand a source code file
+and generate a functional requirements specification document for it.

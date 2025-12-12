@@ -37,10 +37,11 @@ const ColumnTransformations: React.FC<ColumnTransformationsProps> = ({
   }, [transformations]);
 
   // Filter transformations and attach original index to ensure edits target correct item
+  // Note: We no longer support 'All', so strict filtering is applied
   const filteredTransformations = useMemo(() => {
     return transformations
       .map((t, i) => ({ data: t, originalIndex: i }))
-      .filter(({ data }) => selectedSource === 'All' || data.sourceName === selectedSource);
+      .filter(({ data }) => data.sourceName === selectedSource);
   }, [transformations, selectedSource]);
 
   const getMappingTypeColor = (type: string) => {
@@ -124,10 +125,10 @@ const ColumnTransformations: React.FC<ColumnTransformationsProps> = ({
           </p>
         </div>
         
-        {/* Source Name Dropdown */}
+        {/* Source Name Dropdown - Now 'Select Sheet' */}
         {sourceNames.length > 0 && (
           <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-            <label htmlFor="source-filter" className="text-sm font-medium text-slate-700 whitespace-nowrap">Source Name:</label>
+            <label htmlFor="source-filter" className="text-sm font-medium text-slate-700 whitespace-nowrap">Select Sheet:</label>
             <div className="relative">
               <select
                 id="source-filter"
@@ -135,7 +136,7 @@ const ColumnTransformations: React.FC<ColumnTransformationsProps> = ({
                 onChange={(e) => onSourceChange(e.target.value)}
                 className="appearance-none block w-full sm:w-48 pl-3 pr-10 py-2 text-base border-slate-300 focus:outline-none focus:ring-orange-500 focus:border-orange-500 sm:text-sm rounded-md border bg-white text-slate-700"
               >
-                <option value="All">All</option>
+                {/* Removed 'All' option to force sheet selection */}
                 {sourceNames.map((name: any) => (
                   <option key={name} value={name}>{name}</option>
                 ))}
@@ -172,7 +173,10 @@ const ColumnTransformations: React.FC<ColumnTransformationsProps> = ({
             {filteredTransformations.length === 0 ? (
                <tr>
                  <td colSpan={5} className="px-6 py-8 text-center text-slate-500 text-sm">
-                   No transformations found for source: <span className="font-medium text-slate-700">{selectedSource}</span>
+                   {sourceNames.length > 0 
+                     ? <span>No transformations found for sheet: <span className="font-medium text-slate-700">{selectedSource}</span></span>
+                     : <span>No sheets found.</span>
+                   }
                  </td>
                </tr>
             ) : (

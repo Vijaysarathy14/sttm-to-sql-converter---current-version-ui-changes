@@ -1,0 +1,532 @@
+#!/usr/bin/env python3
+"""
+Flask backend server that integrates the STTM to SQL conversion system with the frontend.
+Handles file uploads, processing, archiving, and real-time log streaming.
+"""
+
+import os
+import sys
+import json
+import uuid
+import shutil
+import logging
+import subprocess
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, Any, List
+from flask import Flask, request, jsonify, send_file
+from flask_cors import CORS
+from werkzeug.utils import secure_filename
+from fastapi.responses import FileResponse
+import threading
+import tempfile
+import time
+
+# Add the src directory to the path to import our agents
+
+# Project root = /app inside Docker
+project_root = Path(__file__).parent.parent.resolve()
+sys.path.insert(0, str(project_root))
+
+
+# Import temporary directory manager
+from src.utils.temp_directory_manager import (
+    get_temp_directory,
+    get_output_directory,
+    get_abap_inputs_directory,
+)
+
+app = Flask(__name__)
+CORS(
+    app,
+    resources={r"/*": {"origins": "*"}},   # APPLY CORS TO ALL ROUTES
+    supports_credentials=True,
+    methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"]
+)
+# CORS(app, origins=[
+#     'https://llm-frontend-app-d9addfd6cvhqfsfw.canadaeast-01.azurewebsites.net'
+# ], methods=['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+#    allow_headers=['Content-Type', 'Authorization'])
+
+
+# Configuration
+app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024  # 16MB max file size
+UPLOAD_FOLDER = get_temp_directory("uploads")
+ARCHIVE_FOLDER = get_temp_directory("archive")
+OUTPUT_FOLDER = get_output_directory()
+ABAP_INPUTS_FOLDER = get_abap_inputs_directory()
+
+# Directories are automatically created by the temp directory manager
+
+# Global variables for tracking processing state
+active_sessions = {}
+log_streams = {}
+
+
+class ProcessingSession:
+    """Manages a processing session with real-time logging."""
+
+    def __init__(self, session_id: str):
+        self.session_id = session_id
+        self.status = "initialized"
+        self.logs = []
+        self.error = None
+        self.result = None
+        self.start_time = datetime.now()
+        self.sttm_file = None
+        self.abap_files = []
+
+    def add_log(self, message: str, level: str = "INFO"):
+        """Add a log entry with timestamp."""
+        log_entry = {
+            "timestamp": datetime.now().isoformat(),
+            "level": level,
+            "message": message,
+        }
+        self.logs.append(log_entry)
+
+    def set_status(self, status: str):
+        """Update session status."""
+        self.status = status
+        self.add_log(f"Status changed to: {status}")
+
+
+def get_timestamp():
+    """Get current timestamp for file archiving."""
+    return datetime.now().strftime("%Y%m%d_%H%M%S")
+
+
+def archive_file(file_path: Path, original_name: str) -> Path:
+    """Archive a file with timestamp in the archive directory."""
+    timestamp = get_timestamp()
+    name, ext = os.path.splitext(original_name)
+    archived_name = f"{name}_{timestamp}{ext}"
+    archived_path = ARCHIVE_FOLDER / archived_name
+    shutil.copy2(file_path, archived_path)
+    return archived_path
+
+
+@app.route("/health", methods=["GET", "OPTIONS"])
+def health_check():
+    """Health check endpoint."""
+    if request.method == "OPTIONS":
+        # Handle preflight request
+        response = jsonify({})
+        response.headers.add("Access-Control-Allow-Origin", "*")
+        response.headers.add(
+            "Access-Control-Allow-Headers", "Content-Type,Authorization"
+        )
+        response.headers.add(
+            "Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS"
+        )
+        return response
+
+    return jsonify({"status": "healthy", "timestamp": datetime.now().isoformat()})
+
+
+@app.route("/start-session", methods=["POST"])
+def start_session():
+    """Initialize a new processing session."""
+    session_id = str(uuid.uuid4())
+    session = ProcessingSession(session_id)
+    active_sessions[session_id] = session
+    log_streams[session_id] = []
+
+    session.add_log("Processing session initialized")
+
+    return jsonify({"session_id": session_id, "status": "initialized"})
+
+
+@app.route("/upload-sttm", methods=["POST"])
+def upload_sttm():
+    """Upload STTM CSV file."""
+    session_id = request.form.get("session_id")
+    if not session_id or session_id not in active_sessions:
+        return jsonify({"error": "Invalid session ID"}), 400
+
+    session = active_sessions[session_id]
+
+    if "file" not in request.files:
+        return jsonify({"error": "No file provided"}), 400
+
+    file = request.files["file"]
+    if file.filename == "":
+        return jsonify({"error": "No file selected"}), 400
+
+    if not file.filename.lower().endswith(".csv"):
+        return jsonify({"error": "Only CSV files are allowed"}), 400
+
+    try:
+        # Save uploaded file
+        filename = secure_filename(file.filename)
+        file_path = UPLOAD_FOLDER / f"{session_id}_sttm.csv"
+        file.save(file_path)
+
+        # Archive the file
+        archived_path = archive_file(file_path, filename)
+
+        session.sttm_file = str(file_path)
+        session.add_log(f"STTM file uploaded: {filename}")
+        session.add_log(f"File archived as: {archived_path.name}")
+
+        return jsonify(
+            {
+                "success": True,
+                "message": f"STTM file uploaded successfully: {filename}",
+                "archived_as": archived_path.name,
+            }
+        )
+
+    except Exception as e:
+        session.add_log(f"Error uploading STTM file: {str(e)}", "ERROR")
+        return jsonify({"error": f"Failed to upload file: {str(e)}"}), 500
+
+
+@app.route("/upload-abap", methods=["POST"])
+def upload_abap():
+    """Upload ABAP files."""
+    session_id = request.form.get("session_id")
+    if not session_id or session_id not in active_sessions:
+        return jsonify({"error": "Invalid session ID"}), 400
+
+    session = active_sessions[session_id]
+
+    if "files" not in request.files:
+        return jsonify({"error": "No files provided"}), 400
+
+    files = request.files.getlist("files")
+    uploaded_files = []
+
+    try:
+        for file in files:
+            if file.filename and (
+                file.filename.lower().endswith(".abap")
+                or file.filename.lower().endswith(".txt")
+            ):
+                filename = secure_filename(file.filename)
+                file_path = UPLOAD_FOLDER / f"{session_id}_{filename}"
+                file.save(file_path)
+
+                # Archive the file
+                archived_path = archive_file(file_path, filename)
+
+                # Also copy to abap_inputs directory for processing
+                abap_dest = ABAP_INPUTS_FOLDER / filename
+                shutil.copy2(file_path, abap_dest)
+
+                session.abap_files.append(str(file_path))
+                uploaded_files.append(filename)
+                session.add_log(f"ABAP file uploaded: {filename}")
+                session.add_log(f"File archived as: {archived_path.name}")
+
+        return jsonify(
+            {
+                "success": True,
+                "message": f"Uploaded {len(uploaded_files)} ABAP files",
+                "files": uploaded_files,
+            }
+        )
+
+    except Exception as e:
+        session.add_log(f"Error uploading ABAP files: {str(e)}", "ERROR")
+        return jsonify({"error": f"Failed to upload files: {str(e)}"}), 500
+
+@app.route("/download_excel/<session_id>", methods=["GET"])
+def download_excel(session_id):
+    # Get the directory of the current Python script (backend_server.py)
+    # The file is one level up from the script's directory (../)
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    
+    # Construct the path: /home/.../sttm-to-sql-converter---current-version-ui-changes/sttm_output.xlsx
+    file_path = os.path.join(base_dir, "..", "sttm_output.xlsx")
+
+    # The rest of the function remains the same
+    if not os.path.exists(file_path):
+        # Good practice: log the path it couldn't find
+        print(f"File not found at: {file_path}") 
+        return jsonify({"error": "File not found"}), 404
+
+    return send_file(
+        file_path,
+        as_attachment=True,
+        download_name=f"sttm_conversion_{session_id}.xlsx",
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+
+def run_main_py(session: ProcessingSession):
+    """Run the main.py processing in a separate thread with real-time logging."""
+    try:
+        session.set_status("processing")
+        session.add_log("Starting STTM to SQL conversion system")
+
+        # Prepare command to run main.py
+        main_py_path = project_root / "src" / "main.py"
+        sttm_file_path = session.sttm_file
+
+        cmd = [
+            sys.executable,
+            str(main_py_path),
+            "--sttm-file",
+            str(sttm_file_path),
+            "--output-dir",
+            str(OUTPUT_FOLDER),
+        ]
+
+        session.add_log(f"Executing command: {' '.join(cmd)}")
+
+        # Run the command and capture output
+        process = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+            universal_newlines=True,
+        )
+
+        # Read output line by line and add to logs
+        while True:
+            output = process.stdout.readline()
+            if output == "" and process.poll() is not None:
+                break
+            if output:
+                print(output.strip())
+                session.add_log(output.strip())
+
+        return_code = process.poll()
+
+        if return_code == 0:
+            session.set_status("completed")
+            session.add_log("Processing completed successfully")
+
+            # Find the generated output files
+            output_files = list(OUTPUT_FOLDER.glob("sttm_conversion_*.sql"))
+            json_files = list(OUTPUT_FOLDER.glob("sttm_conversion_*.json"))
+
+            if output_files and json_files:
+                # Get the most recent files
+                latest_sql = max(output_files, key=os.path.getctime)
+                latest_json = max(json_files, key=os.path.getctime)
+
+                # Read the results
+                with open(latest_sql, "r") as f:
+                    sql_content = f.read()
+
+                with open(latest_json, "r") as f:
+                    json_content = json.load(f)
+
+                session.result = {
+                    "sql_file": str(latest_sql),
+                    "json_file": str(latest_json),
+                    "sql_content": sql_content,
+                    "json_content": json_content,
+                }
+
+                # Archive output files with timestamp
+                try:
+                    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+                    # Archive SQL file
+                    sql_archived_path = (
+                        ARCHIVE_FOLDER / f"{timestamp}_{latest_sql.name}"
+                    )
+                    shutil.move(str(latest_sql), str(sql_archived_path))
+                    session.add_log(f"SQL file archived: {sql_archived_path.name}")
+
+                    # Archive JSON file
+                    json_archived_path = (
+                        ARCHIVE_FOLDER / f"{timestamp}_{latest_json.name}"
+                    )
+                    shutil.move(str(latest_json), str(json_archived_path))
+                    session.add_log(f"JSON file archived: {json_archived_path.name}")
+
+                    # Update result paths to archived locations
+                    session.result["sql_file"] = str(sql_archived_path)
+                    session.result["json_file"] = str(json_archived_path)
+
+                except Exception as archive_error:
+                    session.add_log(
+                        f"Warning: Failed to archive output files: {str(archive_error)}",
+                        "WARNING",
+                    )
+
+                session.add_log("Results processed and ready for display")
+            else:
+                session.add_log(f"Warning: No output files found in {OUTPUT_FOLDER}", "WARNING")
+        else:
+            session.set_status("failed")
+            session.add_log(f"Process failed with return code: {return_code}", "ERROR")
+
+    except Exception as e:
+        session.set_status("failed")
+        session.add_log(f"Processing error: {str(e)}", "ERROR")
+        session.error = str(e)
+
+
+@app.route("/process", methods=["POST"])
+def process_files():
+    """Start the processing of uploaded files."""
+    data = request.get_json()
+    session_id = data.get("session_id")
+
+    if not session_id or session_id not in active_sessions:
+        return jsonify({"error": "Invalid session ID"}), 400
+
+    session = active_sessions[session_id]
+
+    if not session.sttm_file:
+        return jsonify({"error": "No STTM file uploaded"}), 400
+
+    # Start processing in background thread
+    processing_thread = threading.Thread(target=run_main_py, args=(session,))
+    processing_thread.daemon = True
+    processing_thread.start()
+
+    return jsonify(
+        {"success": True, "message": "Processing started", "session_id": session_id}
+    )
+
+
+@app.route("/status/<session_id>", methods=["GET"])
+def get_status(session_id):
+    """Get the current status and logs for a session."""
+    if session_id not in active_sessions:
+        return jsonify({"error": "Session not found"}), 404
+
+    session = active_sessions[session_id]
+
+    return jsonify(
+        {
+            "session_id": session_id,
+            "status": session.status,
+            "logs": session.logs,
+            "error": session.error,
+            "has_result": session.result is not None,
+        }
+    )
+
+
+@app.route("/logs/<session_id>", methods=["GET"])
+def get_logs(session_id):
+    """Get real-time logs for a session."""
+    if session_id not in active_sessions:
+        return jsonify({"error": "Session not found"}), 404
+
+    session = active_sessions[session_id]
+    since = request.args.get("since", type=int, default=0)
+
+    # Return logs since the specified index
+    new_logs = session.logs[since:] if since < len(session.logs) else []
+
+    return jsonify(
+        {"logs": new_logs, "total_count": len(session.logs), "status": session.status}
+    )
+
+
+@app.route("/result/<session_id>", methods=["GET"])
+def get_result(session_id):
+    """Get the processing result for a session."""
+    if session_id not in active_sessions:
+        return jsonify({"error": "Session not found"}), 404
+
+    session = active_sessions[session_id]
+
+    if session.status != "completed" or not session.result:
+        return (
+            jsonify({"error": "Processing not completed or no results available"}),
+            400,
+        )
+
+    # Parse JSON content for column transformations
+    json_content = session.result["json_content"]
+    column_transformations = []
+
+    # Extract SQL snippets from the orchestrator state results
+    sql_snippets = []
+    if (
+        "orchestrator_state" in json_content
+        and "results" in json_content["orchestrator_state"]
+    ):
+        sql_snippets = json_content["orchestrator_state"]["results"].get(
+            "sql_snippets", []
+        )
+    elif "sql_snippets" in json_content:
+        sql_snippets = json_content["sql_snippets"]
+
+    for snippet in sql_snippets:
+        column_transformations.append(
+            {
+                "columnName": snippet.get("column_name", ""),
+                "expression": snippet.get("sql_expression", ""),
+                "mappingType": snippet.get("mapping_type", ""),
+                "dependencies": snippet.get("dependencies", []),
+            }
+        )
+
+    return jsonify(
+        {
+            "success": True,
+            "sql_content": session.result["sql_content"],
+            "column_transformations": column_transformations,
+            "full_json": json_content,
+            "processing_time": (datetime.now() - session.start_time).total_seconds(),
+        }
+    )
+
+
+@app.route("/download-sql/<session_id>", methods=["GET"])
+def download_sql(session_id):
+    """Download the generated SQL file."""
+    if session_id not in active_sessions:
+        return jsonify({"error": "Session not found"}), 404
+
+    session = active_sessions[session_id]
+
+    if session.status != "completed" or not session.result:
+        return jsonify({"error": "Processing not completed"}), 400
+
+    return send_file(
+        session.result["sql_file"],
+        as_attachment=True,
+        download_name=f"sttm_conversion_{get_timestamp()}.sql",
+    )
+
+
+@app.route("/cleanup/<session_id>", methods=["POST"])
+def cleanup_session(session_id):
+    """Clean up a processing session."""
+    if session_id in active_sessions:
+        session = active_sessions[session_id]
+
+        # Clean up temporary files
+        try:
+            if session.sttm_file and os.path.exists(session.sttm_file):
+                os.remove(session.sttm_file)
+
+            for abap_file in session.abap_files:
+                if os.path.exists(abap_file):
+                    os.remove(abap_file)
+
+            # Remove from active sessions
+            del active_sessions[session_id]
+            if session_id in log_streams:
+                del log_streams[session_id]
+
+        except Exception as e:
+            print(f"Error during cleanup: {e}")
+
+    return jsonify({"success": True, "message": "Session cleaned up"})
+
+
+if __name__ == "__main__":
+    # Set up logging
+    logging.basicConfig(level=logging.INFO)
+
+    print("Starting STTM to SQL Converter Backend Server...")
+    print(f"Upload folder: {UPLOAD_FOLDER}")
+    print(f"Archive folder: {ARCHIVE_FOLDER}")
+    print(f"Output folder: {OUTPUT_FOLDER}")
+
+port = int(os.environ.get("PORT", 5715))
+app.run(host="0.0.0.0", port=port, debug=True, threaded=True, use_reloader=False)
