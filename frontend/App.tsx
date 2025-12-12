@@ -135,84 +135,97 @@ export const App: React.FC = () => {
         }
     }, [currentStep]);
 
-    const generateSqlFromTransformations = (transforms: ColumnTransformation[]) => {
-        if (transforms.length === 0) return '-- No transformations available for the selected sheet.';
+    // const generateSqlFromTransformations = (transforms: ColumnTransformation[]) => {
+    //     if (transforms.length === 0) return '-- No transformations available for the selected sheet.';
 
-        const header = `-- Auto-generated SQL Script based on STTM Transformations\nSELECT\n`;
-        const body = transforms.map((t, i) => {
-            const isLast = i === transforms.length - 1;
-            let comments = [];
+    //     const header = `-- Auto-generated SQL Script based on STTM Transformations\nSELECT\n`;
+    //     const body = transforms.map((t, i) => {
+    //         const isLast = i === transforms.length - 1;
+    //         let comments = [];
             
-            if (t.routineLogic) comments.push(`Logic: ${t.routineLogic}`);
-            if (t.joiningCondition) comments.push(`Join: ${t.joiningCondition}`);
-            if (t.filterCondition) comments.push(`Filter: ${t.filterCondition}`);
-            if (t.lookupTableName) comments.push(`Lookup: ${t.lookupTableName}`);
+    //         if (t.routineLogic) comments.push(`Logic: ${t.routineLogic}`);
+    //         if (t.joiningCondition) comments.push(`Join: ${t.joiningCondition}`);
+    //         if (t.filterCondition) comments.push(`Filter: ${t.filterCondition}`);
+    //         if (t.lookupTableName) comments.push(`Lookup: ${t.lookupTableName}`);
             
-            const commentStr = comments.length > 0 ? ` -- ${comments.join(' | ')}` : '';
-            return `    ${t.expression} AS ${t.columnName}${isLast ? '' : ','}${commentStr}`;
-        }).join('\n');
+    //         const commentStr = comments.length > 0 ? ` -- ${comments.join(' | ')}` : '';
+    //         return `    ${t.expression} AS ${t.columnName}${isLast ? '' : ','}${commentStr}`;
+    //     }).join('\n');
         
-        const footer = `\nFROM SOURCE_TABLE`; 
-        return header + body + footer;
-    };
+    //     const footer = `\nFROM SOURCE_TABLE`; 
+    //     return header + body + footer;
+    // };
 
-    // Effect to regenerate SQL whenever columnTransformations or selectedSource changes
-    useEffect(() => {
-        // If there are no transformations, do nothing (or clear SQL)
-        if (columnTransformations.length === 0) {
-            setGeneratedSql('');
-            return;
-        }
+    // // Effect to regenerate SQL whenever columnTransformations or selectedSource changes
+    // useEffect(() => {
+    //     // If there are no transformations, do nothing (or clear SQL)
+    //     if (columnTransformations.length === 0) {
+    //         setGeneratedSql('');
+    //         return;
+    //     }
 
-        // Determine the effective source to use
-        let activeSource = selectedSource;
-        if (!activeSource) {
-            // Fallback: try to find the first available source
-            const sources = Array.from(new Set(columnTransformations.map(t => t.sourceName).filter(Boolean))).sort();
-            if (sources.length > 0) {
-                activeSource = sources[0];
-            }
-        }
+    //     // Determine the effective source to use
+    //     let activeSource = selectedSource;
+    //     if (!activeSource) {
+    //         // Fallback: try to find the first available source
+    //         const sources = Array.from(new Set(columnTransformations.map(t => t.sourceName).filter(Boolean))).sort();
+    //         if (sources.length > 0) {
+    //             activeSource = sources[0];
+    //         }
+    //     }
 
-        if (!activeSource) {
-             setGeneratedSql('-- No valid sheet selected or available.');
-             return;
-        }
+    //     if (!activeSource) {
+    //          setGeneratedSql('-- No valid sheet selected or available.');
+    //          return;
+    //     }
 
-        const filteredTransforms = columnTransformations.filter(t => t.sourceName === activeSource);
+    //     const filteredTransforms = columnTransformations.filter(t => t.sourceName === activeSource);
         
-        const newSql = generateSqlFromTransformations(filteredTransforms);
-        setGeneratedSql(newSql);
+    //     const newSql = generateSqlFromTransformations(filteredTransforms);
+    //     setGeneratedSql(newSql);
 
-    }, [columnTransformations, selectedSource]);
+    // }, [columnTransformations, selectedSource]);
 
-    const handleProcessingComplete = async () => {
-        if (!sessionId) return;
+const handleProcessingComplete = async () => {
+    if (!sessionId) return;
 
-        try {
-            const result = await backendService.getResult(sessionId);
-            
-            // Normalize transformations to ensure sourceName exists
-            const normalizedTransforms = result.column_transformations.map(t => ({
-                ...t,
-                sourceName: t.sourceName || 'Main Sheet'
-            }));
+    try {
+        const result = await backendService.getResult(sessionId);
+        console.log('Processing complete, received result:', result);
 
-            setColumnTransformations(normalizedTransforms);
-            setFullJsonResult(result.full_json);
-            
-            // Set initial source selection to the first available sheet
-            const sources = Array.from(new Set(normalizedTransforms.map(t => t.sourceName).filter(Boolean))).sort();
-            if (sources.length > 0) {
-                setSelectedSource(sources[0]);
-            }
+        // 1️⃣ Set backend-generated SQL (this is your final output)
+        setGeneratedSql(result.sql_content);
 
-            setCurrentStep(AppStep.VIEW_SQL);
-        } catch (error) {
-            console.error('Error getting results:', error);
-            setError('Failed to get processing results');
+        // 2️⃣ Normalize transformations (needed for sheet selection)
+        const normalizedTransforms = (result.column_transformations || []).map(t => ({
+            ...t,
+            sourceName: t.sourceName || 'Main Sheet'
+        }));
+
+        // 3️⃣ Store transformations
+        setColumnTransformations(normalizedTransforms);
+
+        // 4️⃣ Determine & set initial selected source
+        const sources = Array.from(
+            new Set(normalizedTransforms.map(t => t.sourceName).filter(Boolean))
+        ).sort();
+
+        if (sources.length > 0) {
+            setSelectedSource(sources[0]);
         }
-    };
+
+        // 5️⃣ Store JSON result
+        setFullJsonResult(result.full_json);
+
+        // 6️⃣ Move to SQL preview page
+        setCurrentStep(AppStep.VIEW_SQL);
+
+    } catch (error) {
+        console.error('Error getting results:', error);
+        setError('Failed to get processing results');
+    }
+};
+
 
     const handleTransformationUpdate = (index: number, field: keyof ColumnTransformation, value: any) => {
         const newTransformations = [...columnTransformations];
