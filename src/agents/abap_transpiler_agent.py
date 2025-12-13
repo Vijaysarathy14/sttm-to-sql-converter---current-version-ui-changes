@@ -119,11 +119,12 @@ class ABAPTranspilerAgent(BaseAgent):
                 target_language="sql",
                 target_version="4.0.0",
                 splitter_type="ast-strict",
-                max_tokens=2024,
+                max_tokens=4096,
                 prompt_templates=["simple_sql"],
                 context="",
                 max_prompts=5,
             )
+            
             self.log_info("JANUS TRANSLATOR")
 
         except ImportError as e:

@@ -21,12 +21,22 @@ class AzureOpenAIConfig:
     temperature: float = 0.1
     max_tokens: int = 4000
 
+# @dataclass
+# class SystemConfig:
+#     """System configuration settings."""
 
+#     sttm_input_path: str = "sttm_input/sttm.csv"
+#     output_path: str = "output"
+#     verbose: bool = False
 @dataclass
 class SystemConfig:
     """System configuration settings."""
 
-    sttm_input_path: str = "sttm_input/sttm.csv"
+        # Instead of one file, we now point to a folder containing multiple sheet-extracted CSVs
+    sttm_input_dir: str = "sttm_input"
+
+    # Will store dynamically detected CSV file paths (updated later in runtime)
+    sttm_files: Optional[list[str]] = None  
     output_path: str = "output"
     verbose: bool = False
 
@@ -80,9 +90,22 @@ def get_azure_openai_config() -> AzureOpenAIConfig:
 
 
 def get_system_config() -> SystemConfig:
-    """Get system configuration."""
-    return SystemConfig(
-        sttm_input_path=os.getenv("STTM_INPUT_PATH", "sttm_input/sttm.csv"),
+    """Load configuration and prepare system paths."""
+    
+    config = SystemConfig(
+        sttm_input_dir=os.getenv("STTM_INPUT_DIR", "sttm_input"),
         output_path=os.getenv("OUTPUT_PATH", "output"),
         verbose=os.getenv("VERBOSE", "false").lower() == "true",
     )
+
+    # Auto-detect CSVs inside the input directory
+    if os.path.isdir(config.sttm_input_dir):
+        config.sttm_files = [
+            os.path.join(config.sttm_input_dir, f)
+            for f in os.listdir(config.sttm_input_dir)
+            if f.lower().endswith(".csv")
+        ]
+    else:
+        config.sttm_files = []
+
+    return config

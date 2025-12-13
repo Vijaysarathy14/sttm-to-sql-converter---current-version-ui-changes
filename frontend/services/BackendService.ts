@@ -379,11 +379,19 @@ async downloadExcel(sessionId: string): Promise<Blob> {
 export const generateSql = async (sttmFile: STTMFile, abapFiles: ABAPFile[]): Promise<SqlGenerationResult> => {
   try {
     // Start session
-    const sessionId = await backendService.startSession();
+       const sessionId = await backendService.startSession();
+    const fileExt = sttmFile.name.split(".").pop().toLowerCase();
 
+        let mimeType;
+        if (fileExt === "xlsx" || fileExt === "xls") {
+          mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        } else {
+          mimeType = "text/csv"; // default fallback
+    }
     // Create File objects from the STTMFile and ABAPFile interfaces
-    const sttmBlob = new Blob([sttmFile.content], { type: 'text/csv' });
-    const sttmFileObj = new File([sttmBlob], sttmFile.name, { type: 'text/csv' });
+    const sttmBlob = new Blob([sttmFile.content], { type: mimeType });
+    const sttmFileObj = new File([sttmBlob], sttmFile.name, { type: mimeType });
+
 
     // Upload STTM file
     await backendService.uploadSttmFile(sttmFileObj, sessionId);

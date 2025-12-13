@@ -6,8 +6,10 @@ Handles file uploads, processing, archiving, and real-time log streaming.
 
 import os
 import sys
+import pandas as pd
 import json
 import uuid
+from sqlglot import logger
 import shutil
 import logging
 import subprocess
@@ -140,8 +142,9 @@ def start_session():
 
 @app.route("/upload-sttm", methods=["POST"])
 def upload_sttm():
-    """Upload STTM CSV file."""
+    ALLOWED_EXT = (".xlsx", ".xls",".csv")
     session_id = request.form.get("session_id")
+
     if not session_id or session_id not in active_sessions:
         return jsonify({"error": "Invalid session ID"}), 400
 
@@ -154,35 +157,47 @@ def upload_sttm():
     if file.filename == "":
         return jsonify({"error": "No file selected"}), 400
 
-    if not file.filename.lower().endswith(".csv"):
-        return jsonify({"error": "Only CSV files are allowed"}), 400
+    filename = secure_filename(file.filename)
+    if not filename.lower().endswith(ALLOWED_EXT):
+        return jsonify({"error": "Only Excel files are allowed (.xlsx, .xls)"}), 400
 
     try:
-        # Save uploaded file
-        filename = secure_filename(file.filename)
-        file_path = UPLOAD_FOLDER / f"{session_id}_sttm.csv"
-        file.save(file_path)
+        excel_path = Path(UPLOAD_FOLDER) / f"{session_id}_sttm{Path(filename).suffix}"
+        file.save(excel_path)
 
-        # Archive the file
-        archived_path = archive_file(file_path, filename)
+        archived_path = archive_file(excel_path, filename)
 
-        session.sttm_file = str(file_path)
-        session.add_log(f"STTM file uploaded: {filename}")
-        session.add_log(f"File archived as: {archived_path.name}")
+        df_dict = pd.read_excel(excel_path, sheet_name=None)
 
-        return jsonify(
-            {
-                "success": True,
-                "message": f"STTM file uploaded successfully: {filename}",
-                "archived_as": archived_path.name,
-            }
-        )
+        extracted_csv_paths = []
+        for sheet_name, df in df_dict.items():
+            safe_sheet = "".join(c if (c.isalnum() or c in ("_", "-")) else "_" for c in sheet_name).strip()
+            if not safe_sheet:
+                safe_sheet = "sheet"
+
+            csv_filename = f"{session_id}_{safe_sheet}.csv"
+            csv_path = Path(UPLOAD_FOLDER) / csv_filename
+
+            df.to_csv(csv_path, index=False)
+
+            extracted_csv_paths.append(str(csv_path))
+            session.add_log(f"Extracted sheet -> CSV: {csv_filename}")
+
+        # IMPORTANT — store list so `/process` can detect it
+        session.sttm_files = extracted_csv_paths
+
+        print("🔥 DEBUG: Stored STTM files:", session.sttm_files)
+
+        return jsonify({
+            "success": True,
+            "message": f"STTM workbook uploaded and {len(extracted_csv_paths)} sheet(s) extracted.",
+            "archived_as": archived_path.name,
+            "extracted_files": [Path(p).name for p in extracted_csv_paths],
+        })
 
     except Exception as e:
-        session.add_log(f"Error uploading STTM file: {str(e)}", "ERROR")
-        return jsonify({"error": f"Failed to upload file: {str(e)}"}), 500
-
-
+        return jsonify({"error": str(e)}), 500
+    
 @app.route("/upload-abap", methods=["POST"])
 def upload_abap():
     """Upload ABAP files."""
@@ -262,7 +277,7 @@ def run_main_py(session: ProcessingSession):
 
         # Prepare command to run main.py
         main_py_path = project_root / "src" / "main.py"
-        sttm_file_path = session.sttm_file
+        sttm_file_path = session.sttm_files
 
         cmd = [
             sys.executable,
@@ -364,47 +379,94 @@ def run_main_py(session: ProcessingSession):
         session.error = str(e)
 
 
+from flask import request, jsonify
+import threading
+
 @app.route("/process", methods=["POST"])
 def process_files():
-    """Start the processing of uploaded files."""
     data = request.get_json()
+    print("🟦 /process called with data:", data)
+
     session_id = data.get("session_id")
+    print("🟦 Extracted session_id:", session_id)
 
     if not session_id or session_id not in active_sessions:
+        print("❌ Invalid session ID:", session_id)
         return jsonify({"error": "Invalid session ID"}), 400
 
     session = active_sessions[session_id]
 
-    if not session.sttm_file:
-        return jsonify({"error": "No STTM file uploaded"}), 400
+    # Log session details
+    msg = f"🔍 BEFORE PROCESS — Session state: {session.__dict__}"
+    print(msg)
+    session.logs.append(msg)
 
-    # Start processing in background thread
-    processing_thread = threading.Thread(target=run_main_py, args=(session,))
-    processing_thread.daemon = True
-    processing_thread.start()
+    # If needed, check sttm_files presence
+    # if not getattr(session, "sttm_files", None):
+    #     err = "❌ No STTM file uploaded"
+    #     print(err)
+    #     session.logs.append(err)
+    #     return jsonify({"error": err}), 400
 
-    return jsonify(
-        {"success": True, "message": "Processing started", "session_id": session_id}
-    )
+    # Log thread start
+    msg = "🚀 Starting background thread for run_main_py"
+    print(msg)
+    session.logs.append(msg)
+
+    threading.Thread(
+        target=run_main_py,
+        args=(session,),
+        daemon=True
+    ).start()
+
+    return jsonify({
+        "success": True,
+        "message": "Processing started",
+        "session_id": session_id
+    })
 
 
 @app.route("/status/<session_id>", methods=["GET"])
 def get_status(session_id):
     """Get the current status and logs for a session."""
+
+    print(f"🟩 /status called for session_id={session_id}")
+
     if session_id not in active_sessions:
+        print("❌ Session ID not found:", session_id)
         return jsonify({"error": "Session not found"}), 404
 
     session = active_sessions[session_id]
 
-    return jsonify(
-        {
-            "session_id": session_id,
-            "status": session.status,
-            "logs": session.logs,
-            "error": session.error,
-            "has_result": session.result is not None,
-        }
-    )
+    msg = f"📄 STATUS — {session.status}, error={session.error}"
+    print(msg)
+    session.logs.append(msg)
+
+    return jsonify({
+        "session_id": session_id,
+        "status": session.status,
+        "logs": session.logs,
+        "error": session.error,
+        "has_result": session.result is not None,
+    })
+
+# @app.route("/status/<session_id>", methods=["GET"])
+# def get_status(session_id):
+#     """Get the current status and logs for a session."""
+#     if session_id not in active_sessions:
+#         return jsonify({"error": "Session not found"}), 404
+
+#     session = active_sessions[session_id]
+
+#     return jsonify(
+#         {
+#             "session_id": session_id,
+#             "status": session.status,
+#             "logs": session.logs,
+#             "error": session.error,
+#             "has_result": session.result is not None,
+#         }
+#     )
 
 
 @app.route("/logs/<session_id>", methods=["GET"])
@@ -437,7 +499,8 @@ def get_result(session_id):
             jsonify({"error": "Processing not completed or no results available"}),
             400,
         )
-
+    logging.info("🔥 DEBUG: Inside /result endpoint",session.result)
+    print(session.result)
     # Parse JSON content for column transformations
     json_content = session.result["json_content"]
     column_transformations = []
@@ -453,7 +516,6 @@ def get_result(session_id):
         )
     elif "sql_snippets" in json_content:
         sql_snippets = json_content["sql_snippets"]
-
     for snippet in sql_snippets:
         column_transformations.append(
             {
@@ -461,6 +523,7 @@ def get_result(session_id):
                 "expression": snippet.get("sql_expression", ""),
                 "mappingType": snippet.get("mapping_type", ""),
                 "dependencies": snippet.get("dependencies", []),
+                
             }
         )
 
@@ -501,8 +564,8 @@ def cleanup_session(session_id):
 
         # Clean up temporary files
         try:
-            if session.sttm_file and os.path.exists(session.sttm_file):
-                os.remove(session.sttm_file)
+            if session.sttm_files and os.path.exists(session.sttm_files):
+                os.remove(session.sttm_files)
 
             for abap_file in session.abap_files:
                 if os.path.exists(abap_file):

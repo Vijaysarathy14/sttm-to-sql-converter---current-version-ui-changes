@@ -197,97 +197,100 @@ class OrchestratorAgent(BaseAgent):
         # Compile the graph
         return workflow.compile()
 
-    def _parse_sttm_file(self, sttm_path: str) -> STTMDefinition:
-        """Parse the STTM CSV file into structured data."""
-        self.log_info(f"Parsing STTM file at: {sttm_path}")
+    def _parse_sttm_file(self, sttm_path: str, file_type: str = "csv") -> STTMDefinition:
         try:
-            df = pd.read_csv(sttm_path)
+            self.logger.info(f"📥 Parsing STTM file: {sttm_path}")
 
-            # Extract source tables from the Source Dataset column
-            source_tables = []
-            if 'Source Dataset' in df.columns:
-                self.log_info("INSIDE IF SOURCE DATASET")
-                # Get unique source datasets from the STTM
-                source_datasets = df['Source Dataset'].dropna().unique().tolist()
-                source_tables = [str(table) for table in source_datasets if pd.notna(table)]
-            elif 'Source' in df.columns:
-                self.log_info("INSIDE IF SOURCE DATASET")
-                # Fallback: use Source column if Source Dataset doesn't exist
-                source_tables = ["SOURCE_TABLE"]  # Default placeholder
+            # ---------- RAW READ ----------
+            df_raw = pd.read_csv(sttm_path, header=None)
+            self.logger.info(f"📄 Raw DF shape: {df_raw.shape}")
+            self.logger.info(f"📄 Raw DF preview:\n{df_raw.head(10)}")
 
-            self.log_info(f"SOURCE TABLES:{source_tables}")
-            if not source_tables:
-                source_tables = ["SOURCE_TABLE"]
-            # Target table - typically consistent for STTM mappings
-            target_table = "TARGET_TABLE"  # Default placeholder
+            # ---------- SOURCE / TARGET ----------
+            raw_source_table = str(df_raw.iloc[1, 0]).strip()
+            raw_target_table = str(df_raw.iloc[1, 1]).strip()
 
-            # Parse mappings based on actual STTM CSV structure
+            self.logger.info(f"🔹 Raw source table cell: {raw_source_table}")
+            self.logger.info(f"🔹 Raw target table cell: {raw_target_table}")
+
+            source_table = raw_source_table.split()[0]
+            target_table = raw_target_table.split()[-1]
+
+            self.logger.info(f"✅ Parsed source_table: {source_table}")
+            self.logger.info(f"✅ Parsed target_table: {target_table}")
+
+            # ---------- HEADER DETECTION (SAFE) ----------
+            header_index = None
+            for idx, val in enumerate(df_raw[0].astype(str)):
+                if val.strip().isdigit():
+                    header_index = idx - 1
+                    break
+
+            if header_index is None:
+                raise ValueError("❌ Could not detect header row dynamically")
+
+            self.logger.info(f"🧭 Detected header index: {header_index}")
+
+            # ---------- FINAL DF ----------
+            df = pd.read_csv(sttm_path, skiprows=header_index)
+            df.rename(columns=lambda x: str(x).strip(), inplace=True)
+
+            self.logger.info(f"📑 Columns after rename: {df.columns.tolist()}")
+            self.logger.info(f"📑 Data preview:\n{df.head(10)}")
+
+            df.rename(columns={
+                "Field name": "source_column",
+                "Target": "target_column",
+                "Rule Type": "rule_type",
+                "Rule Context": "rule_context",
+            }, inplace=True)
+
+            df = df[df["source_column"].notna()]
+            self.logger.info(f"📑 Rows after filtering null source_column: {len(df)}")
+
+            # ---------- MAPPINGS ----------
             mappings = []
-            for _, row in df.iterrows():
-                # Skip header rows or empty rows
-                source_col = row.get('Source') if 'Source' in df.columns else None
-                field_col = row.get('Field') if 'Field' in df.columns else None
 
-                # if pd.isna(source_col) or pd.isna(field_col):
-                #     continue
+            for i, row in df.iterrows():
+                self.logger.info(f"➡️ Processing row {i}: {row.to_dict()}")
 
-                # Map Rule column to MappingType
-                rule = str(row.get('Rule', 'DIRECT')).upper()
-                if rule == 'DIRECT':
-                    mapping_type = MappingType.DIRECT
-                elif rule == 'ROUTINE':
-                    mapping_type = MappingType.ROUTINE
-                elif rule == 'FORMULA':
-                    mapping_type = MappingType.FORMULA
-                elif rule == 'NO_UPDATE' and (pd.isna(source_col) or pd.isna(field_col)):
-                    mapping_type = MappingType.NO_UPDATE
-                elif rule == 'CONSTANT':
-                    mapping_type = MappingType.CONSTANT
-                else:
-                    mapping_type = MappingType.DIRECT  # Default fallback
+                rule = str(row.get("rule_type", "DIRECT")).strip().upper()
 
-                # Extract formula or ABAP routine from Rule Context
-                rule_context = row.get('Rule Context', '')
-                formula = None
-                abap_routine = None
+                mapping_type = {
+                    "DIRECT": MappingType.DIRECT,
+                    "FORMULA": MappingType.FORMULA,
+                    "ROUTINE": MappingType.ROUTINE,
+                }.get(rule, MappingType.DIRECT)
 
-                if mapping_type == MappingType.FORMULA:
-                    formula = rule_context if rule_context else None
-                elif mapping_type == MappingType.ROUTINE:
-                    abap_routine = rule_context if rule_context else None
-
-                # Get source table from Source Dataset column or fallback
-                source_table = row.get('Source Dataset', 'SOURCE_TABLE')
-                if pd.isna(source_table):
-                    source_table = 'SOURCE_TABLE'
-
-                # Get target table from Source Dataset column or fallback
-                target_table = row.get('Target Dataset', 'TARGET_TABLE')
-                if pd.isna(target_table):
-                    target_table = 'SOURCE_TABLE'
+                self.logger.info(
+                    f"🔧 Rule: {rule} → MappingType: {mapping_type}"
+                )
 
                 mapping = STTMMapping(
-                    target_column=row['Field'],  # Target column from Field
+                    source_table=source_table,
+                    target_table=target_table,
+                    source_column=row.get("source_column"),
+                    target_column=row.get("target_column"),
                     mapping_type=mapping_type,
-                    source_table=str(source_table),  # Source table from Source Dataset
-                    source_column=row['Source'],  # Source column from Source
-                    formula=formula,
-                    abap_routine=abap_routine,
-                    description=row.get('Description', ''),
-                    target_table=str(target_table)
+                    formula=row.get("rule_context") if mapping_type == MappingType.FORMULA else None,
+                    abap_routine=row.get("rule_context") if mapping_type == MappingType.ROUTINE else None,
+                    description=row.get("Description", "")
                 )
+
+                self.logger.info(f"✅ Created mapping: {mapping}")
                 mappings.append(mapping)
 
+            self.logger.info(f"🎯 Total mappings created: {len(mappings)}")
+
             return STTMDefinition(
-                source_tables=source_tables,
+                source_tables=[source_table],
                 target_table=target_table,
                 mappings=mappings
             )
 
         except Exception as e:
-            self.log_error(f"Error parsing STTM file: {str(e)}")
+            self.logger.exception("❌ STTM parsing error")
             raise
-
     def _process_single_mapping(self, mapping: STTMMapping) -> Optional[SQLSnippet]:
         """Process a single mapping using the appropriate specialist agent."""
         try:
@@ -320,12 +323,12 @@ class OrchestratorAgent(BaseAgent):
                     "target_column": mapping.target_column
                 }
                 result = self.no_update_agent.process(input_data)
-            elif mapping.mapping_type == MappingType.CONSTANT:
-                input_data = {
-                    "constant_value": mapping.source_column,
-                    "target_column": mapping.target_column
-                }
-                result = self.constant_agent.process(input_data)
+            # elif mapping.mapping_type == MappingType.CONSTANT:
+            #     input_data = {
+            #         "constant_value": mapping.source_column,
+            #         "target_column": mapping.target_column
+            #     }
+            #     result = self.constant_agent.process(input_data)
             else:
                 self.log_error(f"Unknown mapping type: {mapping.mapping_type}")
                 return None
