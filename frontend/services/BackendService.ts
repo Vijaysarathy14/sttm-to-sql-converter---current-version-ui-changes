@@ -203,15 +203,27 @@ class BackendService {
     return res.blob();
   }
 
-async downloadExcel(sessionId: string): Promise<Blob> {
-    const response = await fetch(`${BACKEND_URL}/download_excel/${sessionId}`);
+async downloadExcel(sessionId: string, sheetName: string): Promise<Blob> {
+    console.log("⬇️ [downloadExcel] sessionId:", sessionId);
+    console.log("⬇️ [downloadExcel] sheetName:", sheetName);
+
+    const url = `${BACKEND_URL}/download_excel/${sessionId}/${encodeURIComponent(sheetName)}`;
+    console.log("⬇️ [downloadExcel] URL:", url);
+
+    const response = await fetch(url);
+
+    console.log("⬇️ [downloadExcel] response status:", response.status);
 
     if (!response.ok) {
         throw new Error("Failed to download Excel file");
     }
 
-    return await response.blob();
+    const blob = await response.blob();
+    console.log("⬇️ [downloadExcel] blob type:", blob.type, "size:", blob.size);
+
+    return blob;
 }
+
 
   /* ---------- Cleanup ---------- */
 

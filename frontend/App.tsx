@@ -427,16 +427,30 @@ useEffect(() => {
     };
 
 const handleDownloadExcel = async () => {
-    if (!sessionId) return;
+    console.log("📥 Download clicked");
+    console.log("📥 sessionId:", sessionId);
+    console.log("📥 selectedSheet:", selectedSource);
 
-    try {
-        const blob = await backendService.downloadExcel(sessionId);
-        downloadBlob(blob, 'xlsx');  
-        setIsDownloadMenuOpen(false);
-    } catch (error) {
-        console.error('Error downloading Excel:', error);
-        setError('Failed to download Excel file');
-    }
+    if (!sessionId || !selectedSource) {
+        console.warn("⚠️ Missing sessionId or selectedSheet");
+        return;
+    }
+
+    try {
+        const blob = await backendService.downloadExcel(
+            sessionId,
+            selectedSource
+        );
+
+        console.log("✅ Excel blob received");
+
+        downloadBlob(blob, `${selectedSource}_sttm.xlsx`);
+        setIsDownloadMenuOpen(false);
+
+    } catch (error) {
+        console.error("❌ Error downloading Excel:", error);
+        setError("Failed to download Excel file");
+    }
 };
 
 

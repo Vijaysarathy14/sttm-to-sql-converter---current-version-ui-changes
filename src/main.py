@@ -334,7 +334,7 @@ Examples:
         for sttm_file in sttm_file_path:
             sheet_name = os.path.splitext(os.path.basename(sttm_file))[0]
 
-            input_data = {"sttm_path": sttm_file}
+            input_data = {"sttm_path": sttm_file,"sheet_name": sheet_name }
             sheet_result = orchestrator.process(input_data)
 
             all_results[sheet_name] = sheet_result

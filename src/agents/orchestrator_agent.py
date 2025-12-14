@@ -157,15 +157,26 @@ class OrchestratorAgent(BaseAgent):
                     state["status"] = "error"
                     return state
 
-                # Generate STTM rows from v1 agent
+                # Generate STTM rows
                 sttm_rows = self.sttm_agent.generate_from_sql(sql_script)
                 state["sttm_rows"] = sttm_rows
 
-                # Write Excel (single sheet)
-                output_path = state.get("excel_path", "sttm_output.xlsx")
+                # ✅ per-sheet Excel output
+                sheet_name = state.get("sheet_name", "default")
+
+                output_dir = "/tmp/sttm_sql_conversion/archive"
+                os.makedirs(output_dir, exist_ok=True)
+
+                output_path = os.path.join(
+                    output_dir,
+                    f"{sheet_name}_sttm.xlsx"
+                )
+
                 self.sttm_agent.write_excel_single(sttm_rows, output_path)
 
-                state["excel_file"] = output_path
+                state.setdefault("excel_outputs", {})
+                state["excel_outputs"][sheet_name] = output_path
+
                 state["status"] = "sttm_generated"
                 self.log_info(f"STTM generation completed and Excel saved: {output_path}")
 
@@ -260,6 +271,7 @@ class OrchestratorAgent(BaseAgent):
                     "DIRECT": MappingType.DIRECT,
                     "FORMULA": MappingType.FORMULA,
                     "ROUTINE": MappingType.ROUTINE,
+                    'NO_UPDATE':MappingType.NO_UPDATE
                 }.get(rule, MappingType.DIRECT)
 
                 self.logger.info(
@@ -358,12 +370,14 @@ class OrchestratorAgent(BaseAgent):
 
             sttm_path = input_data["sttm_path"]
             sttm_name = os.path.basename(sttm_path)
+            sheet_name = input_data.get("sheet_name", sttm_name)
+
 
             self.log_info(f"📄 Processing STTM file: {sttm_name}")
             self.log_info(f"📂 Full STTM path: {sttm_path}")
-
             initial_state = {
                 "sttm_path": sttm_path,
+                "sheet_name": sheet_name,   # ✅ ADD THIS
                 "sql_snippets": [],
                 "errors": [],
                 "status": "initialized"
@@ -387,14 +401,17 @@ class OrchestratorAgent(BaseAgent):
                 self.log_info(
                     f"📦 Aggregating results under key: {sttm_name}"
                 )
-
+                self.log_info(
+    f"📊 Excel outputs stored: {list(final_state.get('excel_outputs', {}).keys())}"
+)
                 self.state.results[sttm_name] = {
                     "sql_snippets": final_state.get("sql_snippets", []),
                     "sttm_rows": final_state.get("sttm_rows", []),
                     "consolidated_sql": final_state.get("consolidated_sql"),
-                    "excel_file": final_state.get("excel_file"),
+                    "excel_outputs": final_state.get("excel_outputs", {}),
                     "errors": final_state.get("errors", []),
-                    "status": final_state.get("status")
+                    "status": final_state.get("status"),
+                    "sheet_name": sheet_name
                 }
 
                 self.log_info(

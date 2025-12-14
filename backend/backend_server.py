@@ -247,27 +247,63 @@ def upload_abap():
         session.add_log(f"Error uploading ABAP files: {str(e)}", "ERROR")
         return jsonify({"error": f"Failed to upload files: {str(e)}"}), 500
 
-@app.route("/download_excel/<session_id>", methods=["GET"])
-def download_excel(session_id):
-    # Get the directory of the current Python script (backend_server.py)
-    # The file is one level up from the script's directory (../)
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    
-    # Construct the path: /home/.../sttm-to-sql-converter---current-version-ui-changes/sttm_output.xlsx
-    file_path = os.path.join(base_dir, "..", "sttm_output.xlsx")
+@app.route("/download_excel/<session_id>/<sheet_name>", methods=["GET"])
+def download_excel(session_id, sheet_name):
+    """
+    Download the STTM Excel for a specific sheet of a session.
+    Supports multiple sheets stored in excel_outputs per file.
+    """
 
-    # The rest of the function remains the same
-    if not os.path.exists(file_path):
-        # Good practice: log the path it couldn't find
-        print(f"File not found at: {file_path}") 
-        return jsonify({"error": "File not found"}), 404
+    if session_id not in active_sessions:
+        return jsonify({"error": "Session not found"}), 404
 
-    return send_file(
-        file_path,
-        as_attachment=True,
-        download_name=f"sttm_conversion_{session_id}.xlsx",
-        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    session = active_sessions[session_id]
+
+    if session.status != "completed" or not session.result:
+        return jsonify({"error": "Processing not completed"}), 400
+
+    # 🔥 Traverse the correct nesting to collect all Excel outputs
+    json_content = session.result.get("json_content", {})
+    orchestrator_results = (
+        json_content.get("orchestrator_state", {}).get("results", {})
     )
+
+    excel_outputs = {}
+    for file_name, file_result in orchestrator_results.items():
+        file_excels = file_result.get("excel_outputs", {})
+        if file_excels:
+            excel_outputs.update(file_excels)
+
+    # Normalize sheet name (strip CSV extension if present)
+    normalized_sheet = sheet_name.replace(".csv", "").strip()
+
+    logging.info(f"📥 Requested sheet: {sheet_name}")
+    logging.info(f"📥 Normalized sheet: {normalized_sheet}")
+    logging.info(f"📦 Available excel sheets: {list(excel_outputs.keys())}")
+
+    if normalized_sheet not in excel_outputs:
+        return jsonify({
+            "error": f"No Excel found for sheet '{normalized_sheet}'",
+            "available_sheets": list(excel_outputs.keys())
+        }), 404
+
+    excel_path = excel_outputs[normalized_sheet]
+
+    if not os.path.exists(excel_path):
+        return jsonify({
+            "error": "Excel file missing on disk",
+            "path": excel_path
+        }), 404
+
+    logging.info(f"📤 Sending Excel file: {excel_path}")
+    return send_file(
+        excel_path,
+        as_attachment=True,
+        download_name=f"{normalized_sheet}_sttm.xlsx",
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+
 
 def run_main_py(session: ProcessingSession):
     """Run the main.py processing in a separate thread with real-time logging."""
@@ -510,14 +546,14 @@ def get_result(session_id):
     # --- Prepare column transformations grouped by sheet/file ---
     column_transformations = {}
     sql_outputs = {}
-
+    excel_outputs = {}
     orchestrator_results = json_content.get("orchestrator_state", {}).get("results") or {}
     logging.info(f"📦 Orchestrator results keys: {list(orchestrator_results.keys())}")
 
     for file_name, file_result in orchestrator_results.items():
         snippets = file_result.get("sql_snippets", [])
         logging.info(f"📝 Processing {len(snippets)} sql_snippets for file: {file_name}")
-
+        excel_outputs[file_name] = file_result.get("excel_outputs", {})
         column_transformations[file_name] = [
             {
                 "columnName": snippet.get("column_name", ""),
@@ -537,6 +573,7 @@ def get_result(session_id):
         "column_transformations": column_transformations,  # grouped by sheet/file
         "sql_outputs": sql_outputs,  # consolidated SQL per sheet/file
         "full_json": json_content,
+        "excel_outputs": excel_outputs, 
         "processing_time": processing_time
     })
 
