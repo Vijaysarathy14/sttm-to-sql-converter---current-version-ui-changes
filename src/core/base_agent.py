@@ -65,14 +65,44 @@ Be precise and follow SQL standards.
         """Log an error message."""
         self.logger.error(f"[{self.agent_id}] {message}")
 
-    def update_state(self, status: str, current_task: Optional[str] = None,
-                    results: Optional[Dict[str, Any]] = None,
-                    error_message: Optional[str] = None):
-        """Update the agent's state."""
+    def update_state(
+        self,
+        status: str,
+        current_task: Optional[str] = None,
+        results: Optional[Dict[str, Any]] = None,
+        error_message: Optional[str] = None
+    ):
+        """Update the agent's state (SAFE: does not overwrite aggregated results)."""
+
+        self.log_info(
+            f"🔄 update_state called | status={status} | "
+            f"current_task={current_task} | "
+            f"results_param={'SET' if results else 'NONE'}"
+        )
+
+        # --- Update status & task ---
         self.state.status = status
         self.state.current_task = current_task
-        self.state.results = results
-        self.state.error_message = error_message
+
+        # --- Handle errors ---
+        if error_message:
+            self.log_error(f"❌ update_state error_message: {error_message}")
+            self.state.error_message = error_message
+
+        # --- IMPORTANT FIX ---
+        # ❗ Only set results if explicitly provided
+        # ❗ Never overwrite existing aggregated results with None
+        if results is not None:
+            self.log_info(
+                f"⚠️ update_state explicitly setting results keys: {list(results.keys())}"
+            )
+            self.state.results = results
+        else:
+            self.log_info(
+                f"✅ update_state preserved existing results keys: "
+                f"{list(self.state.results.keys()) if getattr(self.state, 'results', None) else 'NONE'}"
+            )
+
 
     def get_state(self) -> AgentState:
         """Get the current state of the agent."""

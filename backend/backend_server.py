@@ -486,56 +486,59 @@ def get_logs(session_id):
     )
 
 
+
+
 @app.route("/result/<session_id>", methods=["GET"])
 def get_result(session_id):
     """Get the processing result for a session."""
+
     if session_id not in active_sessions:
+        logging.error(f"❌ Session not found: {session_id}")
         return jsonify({"error": "Session not found"}), 404
 
     session = active_sessions[session_id]
 
     if session.status != "completed" or not session.result:
-        return (
-            jsonify({"error": "Processing not completed or no results available"}),
-            400,
-        )
-    logging.info("🔥 DEBUG: Inside /result endpoint",session.result)
-    print(session.result)
-    # Parse JSON content for column transformations
-    json_content = session.result["json_content"]
-    column_transformations = []
+        logging.warning(f"⚠️ Processing not completed or no results available for session {session_id}")
+        return jsonify({"error": "Processing not completed or no results available"}), 400
 
-    # Extract SQL snippets from the orchestrator state results
-    sql_snippets = []
-    if (
-        "orchestrator_state" in json_content
-        and "results" in json_content["orchestrator_state"]
-    ):
-        sql_snippets = json_content["orchestrator_state"]["results"].get(
-            "sql_snippets", []
-        )
-    elif "sql_snippets" in json_content:
-        sql_snippets = json_content["sql_snippets"]
-    for snippet in sql_snippets:
-        column_transformations.append(
+    logging.info(f"🔥 DEBUG: Inside /result endpoint, session_id: {session_id}")
+    print(session.result)  # keep for console debugging
+
+    json_content = session.result.get("json_content", {})
+
+    # --- Prepare column transformations grouped by sheet/file ---
+    column_transformations = {}
+    sql_outputs = {}
+
+    orchestrator_results = json_content.get("orchestrator_state", {}).get("results") or {}
+    logging.info(f"📦 Orchestrator results keys: {list(orchestrator_results.keys())}")
+
+    for file_name, file_result in orchestrator_results.items():
+        snippets = file_result.get("sql_snippets", [])
+        logging.info(f"📝 Processing {len(snippets)} sql_snippets for file: {file_name}")
+
+        column_transformations[file_name] = [
             {
                 "columnName": snippet.get("column_name", ""),
                 "expression": snippet.get("sql_expression", ""),
                 "mappingType": snippet.get("mapping_type", ""),
-                "dependencies": snippet.get("dependencies", []),
-                
+                "dependencies": snippet.get("dependencies", [])
             }
-        )
+            for snippet in snippets
+        ]
 
-    return jsonify(
-        {
-            "success": True,
-            "sql_content": session.result["sql_content"],
-            "column_transformations": column_transformations,
-            "full_json": json_content,
-            "processing_time": (datetime.now() - session.start_time).total_seconds(),
-        }
-    )
+        sql_outputs[file_name] = file_result.get("consolidated_sql", "")
+
+    processing_time = (datetime.now() - session.start_time).total_seconds() if hasattr(session, "start_time") else None
+
+    return jsonify({
+        "success": True,
+        "column_transformations": column_transformations,  # grouped by sheet/file
+        "sql_outputs": sql_outputs,  # consolidated SQL per sheet/file
+        "full_json": json_content,
+        "processing_time": processing_time
+    })
 
 
 @app.route("/download-sql/<session_id>", methods=["GET"])

@@ -92,7 +92,7 @@ class OrchestratorAgent(BaseAgent):
                 state["sql_snippets"] = sql_snippets
                 state["status"] = "mappings_processed"
                 self.log_info(f"Successfully processed {len(sql_snippets)} mappings")
-                self.log_info("SQL SNIPPET:", sql_snippets)
+                # self.log_info("SQL SNIPPET:", sql_snippets)
                 return state
 
             except Exception as e:
@@ -351,38 +351,85 @@ class OrchestratorAgent(BaseAgent):
             return None
 
     def process(self, input_data: Dict[str, Any]) -> Dict[str, Any]:
-        """Process the STTM conversion workflow."""
         try:
+            self.log_info("🚀 Orchestrator process started")
+
             self.update_state("processing", "Starting STTM conversion workflow")
 
-            # Initialize workflow state
+            sttm_path = input_data["sttm_path"]
+            sttm_name = os.path.basename(sttm_path)
+
+            self.log_info(f"📄 Processing STTM file: {sttm_name}")
+            self.log_info(f"📂 Full STTM path: {sttm_path}")
+
             initial_state = {
-                "sttm_path": input_data["sttm_path"],
+                "sttm_path": sttm_path,
                 "sql_snippets": [],
                 "errors": [],
                 "status": "initialized"
             }
 
-            # Execute the workflow
+            self.log_info("🧠 Invoking LangGraph workflow")
             final_state = self.workflow.invoke(initial_state)
 
+            self.log_info(f"✅ Workflow completed with status: {final_state.get('status')}")
+            self.log_info(f"🔢 SQL snippets generated: {len(final_state.get('sql_snippets', []))}")
+            self.log_info(f"🧾 STTM rows extracted: {len(final_state.get('sttm_rows', []))}")
+
+            # ---------- SUCCESS PATH ----------
             if final_state["status"] in ("completed", "sttm_generated"):
-                self.update_state("completed", results=final_state)
+
+                # Initialize aggregation dict if missing
+                if self.state.results is None:
+                    self.log_info("🆕 Initializing orchestrator results container")
+                    self.state.results = {}
+
+                self.log_info(
+                    f"📦 Aggregating results under key: {sttm_name}"
+                )
+
+                self.state.results[sttm_name] = {
+                    "sql_snippets": final_state.get("sql_snippets", []),
+                    "sttm_rows": final_state.get("sttm_rows", []),
+                    "consolidated_sql": final_state.get("consolidated_sql"),
+                    "excel_file": final_state.get("excel_file"),
+                    "errors": final_state.get("errors", []),
+                    "status": final_state.get("status")
+                }
+
+                self.log_info(
+                    f"📊 Current orchestrator aggregated files: {list(self.state.results.keys())}"
+                )
+
+                self.state.status = "completed"
+                self.state.current_task = None
+
+                self.log_info("✅ Orchestrator state updated successfully")
+
                 return {
                     "success": True,
+                    "file": sttm_name,
                     "consolidated_sql": final_state.get("consolidated_sql"),
                     "sql_snippets_count": len(final_state.get("sql_snippets", [])),
                     "sttm_rows": final_state.get("sttm_rows", [])
                 }
+
+            # ---------- FAILURE PATH ----------
             else:
-                self.update_state("error", error_message="; ".join(final_state.get("errors", [])))
+                error_msg = "; ".join(final_state.get("errors", []))
+                self.log_error(f"❌ Workflow failed for {sttm_name}: {error_msg}")
+
+                self.update_state("error", error_message=error_msg)
+
                 return {
                     "success": False,
-                    "error": "; ".join(final_state.get("errors", [])),
+                    "file": sttm_name,
+                    "error": error_msg,
                     "status": final_state["status"]
                 }
 
         except Exception as e:
-            error_msg = f"Orchestrator workflow failed: {str(e)}"
+            error_msg = f"Orchestrator workflow exception: {str(e)}"
+            self.log_error(error_msg)
             self.update_state("error", error_message=error_msg)
             return {"success": False, "error": error_msg}

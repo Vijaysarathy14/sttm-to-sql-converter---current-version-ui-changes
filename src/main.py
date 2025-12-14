@@ -266,6 +266,7 @@ Examples:
 
         # Path existence check
 # Normalize path(s)
+        # Normalize STTM paths
         sttm_files = normalize_sttm_paths(sttm_file_path, logger)
 
         valid_paths = []
@@ -280,19 +281,22 @@ Examples:
             logger.error("No valid STTM files found. Exiting.")
             sys.exit(1)
 
-        # If only one file, preserve old behavior for orchestrator
+        # Preserve backward compatibility
         if len(valid_paths) == 1:
             sttm_file_path = valid_paths[0]
         else:
-            sttm_file_path = valid_paths  # let orchestrator handle list
+            sttm_file_path = valid_paths
 
+        # 🚨 FIX: Ensure iterable is always a list
+        if isinstance(sttm_file_path, str):
+            sttm_file_path = [sttm_file_path]
 
         # Initialize orchestrator
         logger.info("Initializing STTM Orchestrator")
         orchestrator = OrchestratorAgent()
+        print("orchess", orchestrator.get_state().__dict__)
 
-        # Determine file type
-       # Determine file extension(s)
+        # Determine file extension(s)
         if isinstance(sttm_file_path, list):
             file_exts = [os.path.splitext(p)[1].lower() for p in sttm_file_path]
             logger.info(f"[DEBUG] Multiple STTM file types detected: {file_exts}")
@@ -300,21 +304,16 @@ Examples:
             file_exts = [os.path.splitext(sttm_file_path)[1].lower()]
             logger.info(f"[DEBUG] Single STTM file type detected: {file_exts}")
 
-        # Ensure file types are allowed
         allowed_exts = [".csv", ".xlsx", ".xls"]
 
-        # Validate all file extensions
         for ext in file_exts:
             if ext not in allowed_exts:
                 logger.error(f"[DEBUG] Unsupported file extension: {ext}")
                 logger.error(f"Unsupported STTM file format {ext}. Allowed: CSV, XLSX, XLS")
                 sys.exit(1)
 
-        # Pick a primary extension (first file)
         file_ext = file_exts[0]
         logger.info(f"[DEBUG] Primary extracted file extension: {file_ext}")
-
-        # Determine final file_type (csv / xlsx / xls)
         file_type = file_ext.replace(".", "")
 
         input_data = {
@@ -343,13 +342,14 @@ Examples:
             logger.info(f"[DEBUG] Orchestrator result keys: {list(sheet_result.keys())}")
 
         logger.info(f"[DEBUG] All results collected: {all_results}")
+
         if all_results and all(all_results.values()):
             logger.info("STTM conversion completed successfully")
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            base_filename = f"sttm_conversion_{timestamp}"
 
-            # Save SQL
-# Save SQL
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        base_filename = f"sttm_conversion_{timestamp}"
+
+        # Save SQL
         if args.output_format in ["sql", "both"]:
             sql_path = os.path.join(output_dir, f"{base_filename}.sql")
 
@@ -361,14 +361,11 @@ Examples:
                     f.write(f"-- =====================================\n")
                     f.write(f"-- Sheet: {sheet_name}\n")
                     f.write(f"-- =====================================\n\n")
-
                     f.write(sheet_result["consolidated_sql"])
                     f.write("\n\n")
 
             logger.info(f"SQL script saved to: {sql_path}")
 
-
-            # Save JSON
         # Save JSON
         if args.output_format in ["json", "both"]:
             json_path = os.path.join(output_dir, f"{base_filename}.json")
@@ -377,7 +374,7 @@ Examples:
                 "success": True,
                 "timestamp": datetime.now().isoformat(),
                 "input_file": sttm_file_path,
-                "results": all_results,   # 🔥 entire per-sheet result
+                "results": all_results,
                 "orchestrator_state": orchestrator.get_state().__dict__
             }
 
@@ -391,8 +388,6 @@ Examples:
                 )
 
             logger.info(f"JSON output saved to: {json_path}")
-
-
         else:
             error_msg = all_results.get("error", "Unknown error")
             logger.error(f"STTM conversion failed: {error_msg}")

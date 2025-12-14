@@ -38,6 +38,7 @@ export const App: React.FC = () => {
     // Download Menu State
     const [isDownloadMenuOpen, setIsDownloadMenuOpen] = useState(false);
     const downloadMenuRef = useRef<HTMLDivElement>(null);
+    const [sqlOutputs, setSqlOutputs] = useState<Record<string, string>>({});
 
     // Close menu when clicking outside
     useEffect(() => {
@@ -134,6 +135,21 @@ export const App: React.FC = () => {
             setIsLoading(false);
         }
     }, [currentStep]);
+useEffect(() => {
+    if (!selectedSource || !sqlOutputs) return;
+
+    console.log('🧠 Selected sheet:', selectedSource);
+    console.log('🧠 Available SQL keys:', Object.keys(sqlOutputs));
+
+    const sqlKey =
+        Object.keys(sqlOutputs).find(key => key === selectedSource) ||
+        Object.keys(sqlOutputs)[0];
+
+    console.log('🧠 Resolved SQL key:', sqlKey);
+
+    setGeneratedSql(sqlOutputs[sqlKey] || '');
+}, [selectedSource, sqlOutputs]);
+
 
     // const generateSqlFromTransformations = (transforms: ColumnTransformation[]) => {
     //     if (transforms.length === 0) return '-- No transformations available for the selected sheet.';
@@ -185,46 +201,68 @@ export const App: React.FC = () => {
     //     setGeneratedSql(newSql);
 
     // }, [columnTransformations, selectedSource]);
+    const handleProcessingComplete = async () => {
+        if (!sessionId) return;
 
-const handleProcessingComplete = async () => {
-    if (!sessionId) return;
+        try {
+            const result = await backendService.getResult(sessionId);
+            console.log('Processing complete, received result:', result);
 
-    try {
-        const result = await backendService.getResult(sessionId);
-        console.log('Processing complete, received result:', result);
+            setFullJsonResult(result.full_json);
+            setSqlOutputs(result.sql_outputs || {});
+            console.log('✅ SQL Outputs keys:', Object.keys(result.sql_outputs || {}));
+            // Normalize column transformations per sheet
+            const sheetTransforms: Record<string, ColumnTransformation[]> = {};
+            if (result.column_transformations) {
+                // Case 1: already an array
+                if (Array.isArray(result.column_transformations)) {
+                    sheetTransforms['Main Sheet'] = result.column_transformations.map(t => ({
+                        ...t,
+                        sourceName: t.sourceName || 'Main Sheet'
+                    }));
+                }
+                // Case 2: object keyed by sheet
+                else if (typeof result.column_transformations === 'object') {
+                    for (const [sheet, transforms] of Object.entries(result.column_transformations)) {
+                        if (Array.isArray(transforms)) {
+                            sheetTransforms[sheet] = transforms.map(t => ({
+                                ...t,
+                                sourceName: sheet
+                            }));
+                        }
+                    }
+                }
+            }
 
-        // 1️⃣ Set backend-generated SQL (this is your final output)
-        setGeneratedSql(result.sql_content);
+            // Flatten all transformations for easier rendering
+            const normalizedTransforms = Object.values(sheetTransforms).flat();
+            setColumnTransformations(normalizedTransforms);
 
-        // 2️⃣ Normalize transformations (needed for sheet selection)
-        const normalizedTransforms = (result.column_transformations || []).map(t => ({
-            ...t,
-            sourceName: t.sourceName || 'Main Sheet'
-        }));
+            // Set initial selected sheet
+// Set initial selected sheet
+    const sheets = Object.keys(sheetTransforms);
+    if (sheets.length > 0) {
+        const initialSheet = sheets[0];
+        setSelectedSource(initialSheet);
+        // Use sql_outputs (from you logs)
+        const sqlOutputs = result.sql_outputs || {};
 
-        // 3️⃣ Store transformations
-        setColumnTransformations(normalizedTransforms);
+        // Try to find the matching SQL key
+        const sqlKey = Object.keys(sqlOutputs).find(key =>
+            key.includes(initialSheet.replace(/\s+/g, ''))
+        ) || Object.keys(sqlOutputs)[0] || ''; // fallback to first key or ''
 
-        // 4️⃣ Determine & set initial selected source
-        const sources = Array.from(
-            new Set(normalizedTransforms.map(t => t.sourceName).filter(Boolean))
-        ).sort();
+        const sheetSql = sqlOutputs[sqlKey] || '';
+        setGeneratedSql(sheetSql);
+    }
 
-        if (sources.length > 0) {
-            setSelectedSource(sources[0]);
-        }
-
-        // 5️⃣ Store JSON result
-        setFullJsonResult(result.full_json);
-
-        // 6️⃣ Move to SQL preview page
-        setCurrentStep(AppStep.VIEW_SQL);
-
-    } catch (error) {
-        console.error('Error getting results:', error);
-        setError('Failed to get processing results');
-    }
-};
+            // Move to SQL view
+            setCurrentStep(AppStep.VIEW_SQL);
+        } catch (error) {
+            console.error('Error getting results:', error);
+            setError('Failed to get processing results');
+        }
+    };
 
 
     const handleTransformationUpdate = (index: number, field: keyof ColumnTransformation, value: any) => {
@@ -692,8 +730,8 @@ const handleDownloadExcel = async () => {
                                 <div>
                                     <span className="font-medium text-slate-700">Output:</span>
                                     <div className="mt-1">
-                                        <div>📄 {generatedSql.split('\n').length} lines of SQL</div>
-                                        <div>🏗️ {columnTransformations.length} columns mapped</div>
+                                            <div>📄 {(generatedSql || '').split('\n').length} lines of SQL</div>
+                                            <div>🏗️ {columnTransformations.length} columns mapped</div>
                                         <div>📊 {fullJsonResult?.orchestrator_state?.results?.sttm_definition?.source_tables?.length || 0} source tables</div>
                                     </div>
                                 </div>
