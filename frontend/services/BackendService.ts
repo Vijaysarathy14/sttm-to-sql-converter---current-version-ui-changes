@@ -1,6 +1,9 @@
 import { ABAPFile, STTMFile, SqlGenerationResult } from '../types';
 
-const BACKEND_URL = 'http://127.0.0.1:5715';
+// const BACKEND_URL = 'http://127.0.0.1:5715';
+const BACKEND_URL = "https://llm-backend-app-cqfybqc9a0a7cmat.canadaeast-01.azurewebsites.net";
+
+
 
 /* ===================== TYPES ===================== */
 

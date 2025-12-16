@@ -39,17 +39,17 @@ from src.utils.temp_directory_manager import (
 )
 
 app = Flask(__name__)
-CORS(
-    app,
-    resources={r"/*": {"origins": "*"}},   # APPLY CORS TO ALL ROUTES
-    supports_credentials=True,
-    methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization"]
-)
-# CORS(app, origins=[
-#     'https://llm-frontend-app-d9addfd6cvhqfsfw.canadaeast-01.azurewebsites.net'
-# ], methods=['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-#    allow_headers=['Content-Type', 'Authorization'])
+# CORS(
+#     app,
+#     resources={r"/*": {"origins": "*"}},   # APPLY CORS TO ALL ROUTES
+#     supports_credentials=True,
+#     methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+#     allow_headers=["Content-Type", "Authorization"]
+# )
+CORS(app, origins=[
+    'https://llm-frontend-app-d9addfd6cvhqfsfw.canadaeast-01.azurewebsites.net'
+], methods=['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+   allow_headers=['Content-Type', 'Authorization'])
 
 
 # Configuration
@@ -622,8 +622,8 @@ def cleanup_session(session_id):
     return jsonify({"success": True, "message": "Session cleaned up"})
 
 
+
 if __name__ == "__main__":
-    # Set up logging
     logging.basicConfig(level=logging.INFO)
 
     print("Starting STTM to SQL Converter Backend Server...")
@@ -631,5 +631,12 @@ if __name__ == "__main__":
     print(f"Archive folder: {ARCHIVE_FOLDER}")
     print(f"Output folder: {OUTPUT_FOLDER}")
 
-port = int(os.environ.get("PORT", 5715))
-app.run(host="0.0.0.0", port=port, debug=True, threaded=True, use_reloader=False)
+    port = int(os.environ.get("PORT", 8000))
+
+    app.run(
+        host="0.0.0.0",
+        port=port,
+        debug=False,          # IMPORTANT for Azure
+        threaded=True,
+        use_reloader=False
+    )
