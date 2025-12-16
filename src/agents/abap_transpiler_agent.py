@@ -70,13 +70,6 @@ class ABAPTranspilerAgent(BaseAgent):
         try:
             import janus.converter.translate as jconverter
            # from utility.llm import LLMFactory
-            self.log_info("INITIALISE JANUS TRY")
-
-            
-            self.log_info(f"AZURE_OPENAI_ENDPOINT = {os.getenv('AZURE_OPENAI_ENDPOINT')}")
-            self.log_info(f"AZURE_OPENAI_API_KEY = {os.getenv('AZURE_OPENAI_API_KEY')}")
-            self.log_info(f"OPENAI_API_VERSION = {os.getenv('OPENAI_API_VERSION')}")
-            self.log_info(f"OPENAI_API_TYPE = {os.getenv('OPENAI_API_TYPE')}")
 
             # Load configuration
             # config_path = os.path.join(os.getcwd(), "config.yaml")
