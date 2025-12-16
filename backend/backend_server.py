@@ -175,7 +175,7 @@ def upload_sttm():
             if not safe_sheet:
                 safe_sheet = "sheet"
 
-            csv_filename = f"{session_id}_{safe_sheet}.csv"
+            csv_filename = f"{safe_sheet}.csv"
             csv_path = Path(UPLOAD_FOLDER) / csv_filename
 
             df.to_csv(csv_path, index=False)
@@ -622,8 +622,8 @@ def cleanup_session(session_id):
     return jsonify({"success": True, "message": "Session cleaned up"})
 
 
-
 if __name__ == "__main__":
+    # Set up logging
     logging.basicConfig(level=logging.INFO)
 
     print("Starting STTM to SQL Converter Backend Server...")
@@ -631,12 +631,5 @@ if __name__ == "__main__":
     print(f"Archive folder: {ARCHIVE_FOLDER}")
     print(f"Output folder: {OUTPUT_FOLDER}")
 
-    port = int(os.environ.get("PORT", 8000))
-
-    app.run(
-        host="0.0.0.0",
-        port=port,
-        debug=False,          # IMPORTANT for Azure
-        threaded=True,
-        use_reloader=False
-    )
+port = int(os.environ.get("PORT", 5715))
+app.run(host="0.0.0.0", port=port, debug=True, threaded=True, use_reloader=False)

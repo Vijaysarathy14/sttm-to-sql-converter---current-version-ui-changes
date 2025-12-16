@@ -21,7 +21,7 @@ ENV PYTHONPATH=/app
 ENV PYTHONUNBUFFERED=1
 
 # Azure-required port
-EXPOSE 8000
-ENV PORT=8000
+EXPOSE 5715
+ENV PORT=5715
 
 CMD ["python", "-u", "backend/backend_server.py"]
