@@ -156,9 +156,22 @@ class OrchestratorAgent(BaseAgent):
                     state["errors"] = state.get("errors", []) + ["No consolidated SQL to generate STTM"]
                     state["status"] = "error"
                     return state
-
+                sttm_path = state.get("sttm_path")
                 # Generate STTM rows
-                sttm_rows = self.sttm_agent.generate_from_sql(sql_script)
+                df_raw = pd.read_csv(sttm_path, header=None)
+                raw_source_table = str(df_raw.iloc[1, 0]).strip()
+                raw_target_table = str(df_raw.iloc[1, 1]).strip()
+
+                source_table = raw_source_table.split()[0]
+                target_table = raw_target_table.split()[-1]
+                sttm_rows = self.sttm_agent.generate_from_sql(
+                sql_script,
+                header_metadata={
+                    "source_header_name": source_table,
+                    "target_header_name": target_table
+                }
+            )
+
                 state["sttm_rows"] = sttm_rows
 
                 # ✅ per-sheet Excel output
@@ -256,7 +269,10 @@ class OrchestratorAgent(BaseAgent):
                 "Rule Context": "rule_context",
             }, inplace=True)
 
-            df = df[df["source_column"].notna()]
+            df = df[
+            (df["source_column"].notna()) |
+            (df["rule_type"].astype(str).str.upper() == "NO_UPDATE")
+]
             self.logger.info(f"📑 Rows after filtering null source_column: {len(df)}")
 
             # ---------- MAPPINGS ----------
@@ -266,6 +282,7 @@ class OrchestratorAgent(BaseAgent):
                 self.logger.info(f"➡️ Processing row {i}: {row.to_dict()}")
 
                 rule = str(row.get("rule_type", "DIRECT")).strip().upper()
+                self.log_info(f"ruless:{rule}")
 
                 mapping_type = {
                     "DIRECT": MappingType.DIRECT,
@@ -331,6 +348,7 @@ class OrchestratorAgent(BaseAgent):
                 result = self.abap_transpiler.process(input_data)
                 self.log_error(f"abap result: {result}")
             elif mapping.mapping_type == MappingType.NO_UPDATE:
+                self.log_info(f"MAPPING No_updates: {mapping}")
                 input_data = {
                     "target_column": mapping.target_column
                 }

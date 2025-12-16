@@ -143,6 +143,7 @@ class SQLConsolidatorAgentV2(BaseAgent):
                     routine_snippets.append(snippet)
                 elif snippet.mapping_type == MappingType.NO_UPDATE:
                     no_update_snippets.append(snippet)
+                    # self.log_info(no_update_snippets,"no_update")
                 elif snippet.mapping_type == MappingType.CONSTANT:
                     constant_snippets.append(snippet)
                     self.log_info(f"NO UPDATE SNIPPET: {snippet}")
@@ -557,6 +558,7 @@ class SQLConsolidatorAgentV2(BaseAgent):
 
     ⚠️ Formatting Rules:
     - Do NOT use square brackets [] for identifiers or aliases.
+    - ❌ Never create CTE Query for the SQL generation.
     - Do NOT rewrite alias names unless needed for correctness.
 
     Return exactly one response:
@@ -591,6 +593,7 @@ class SQLConsolidatorAgentV2(BaseAgent):
     STRICT Formatting Rules:
     - ❌ Do NOT use square brackets [] around identifiers (NO `[col]`).
     - ❌ Do NOT use quoted identifiers unless mandatory.
+    - ❌ Never create CTE Query for the SQL generation.
     - ✔️ Use simple aliasing: alias_name or 0MATERIAL (no []).
     Requirements:
     - Preserve logic and joins exactly.

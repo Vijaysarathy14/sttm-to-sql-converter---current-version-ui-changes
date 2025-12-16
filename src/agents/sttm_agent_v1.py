@@ -65,18 +65,42 @@ class STTMGeneratingAgentFull:
     # ---------------------------
     # Public API
     # ---------------------------
-    def generate_from_sql(self, sql_text: str) -> List[Dict[str, Any]]:
+    def generate_from_sql(
+        self,
+        sql_text: str,
+        header_metadata: Optional[Dict[str, str]] = None
+    ) -> List[Dict[str, Any]]:
         print("INSIDE GENERATE FROM SQL")
+
         """
         Main entry: parse SQL and produce STTM JSON rows.
         :param sql_text: consolidated SQL string
+        :param header_metadata: {
+            "source_header_name": "...",
+            "target_header_name": "..."
+        }
         :return: list of STTM rows as dicts
         """
+
+        # ---------------- HEADER METADATA ----------------
+        source_name_header = None
+        target_name_header = None
+        default_transformation_name = None
+
+        if header_metadata:
+            source_name_header = header_metadata.get("source_header_name")
+            target_name_header = header_metadata.get("target_header_name")
+
+            if source_name_header and target_name_header:
+                default_transformation_name = (
+                    f"[{source_name_header} -> {target_name_header}]"
+                )
+        # -------------------------------------------------
 
         parsed = sqlglot.parse_one(sql_text, read="tsql")
         target_table = self._extract_target_table(parsed)
         select_items = self._extract_select_items(parsed)
-        join_map = self._extract_joins_map(parsed)  # alias -> {subquery_sql, on_condition, source_table}
+        join_map = self._extract_joins_map(parsed)
         where_sql = self._extract_where(parsed)
 
         sttm_rows: List[STTMRow] = []
@@ -86,40 +110,72 @@ class STTMGeneratingAgentFull:
             expr = item["expr"]
             raw_sql = item["raw_sql"]
 
-            # Deterministic baseline row
-            fallback = self._fallback_build_row(idx, target_table, alias, expr, raw_sql, join_map, where_sql)
+            # ---------------- BASELINE ROW ----------------
+            fallback = self._fallback_build_row(
+                idx, target_table, alias, expr, raw_sql, join_map, where_sql
+            )
 
-            # Enrich using initial mapping if available (prefer mapping by target column name)
+            # Apply HEADER override BEFORE enrichment
+            if target_name_header:
+                fallback.target_infoobject_name = target_name_header
+
+            if default_transformation_name:
+                fallback.transformation_name = default_transformation_name
+            # ------------------------------------------------
+
+            # Enrich using initial STTM mapping
             enriched = self._enrich_from_initial(fallback)
 
-            # If expression references a join alias with subquery, use that subquery as routine logic (Option B)
-            # Determine if expr references a join alias
+            # Apply HEADER override AGAIN (after enrichment)
+            if target_name_header:
+                enriched.target_infoobject_name = target_name_header
+
+            if default_transformation_name:
+                enriched.transformation_name = default_transformation_name
+            # ------------------------------------------------
+
+            # ---------------- RULE TYPE DETECTION ----------------
             referenced_alias = self._find_first_alias_in_expr(expr, join_map)
+
             if referenced_alias and join_map.get(referenced_alias, {}).get("subquery_sql"):
-                # treat this as ROUTINE and attach subquery SQL
+                # ROUTINE via join subquery
                 jm = join_map[referenced_alias]
                 enriched.rule_type = "ROUTINE"
                 enriched.routine_or_formula_logic = jm["subquery_sql"]
-                enriched.lookup_table_name = self._extract_table_name_from_subquery(jm["subquery_sql"])
+                enriched.lookup_table_name = self._extract_table_name_from_subquery(
+                    jm["subquery_sql"]
+                )
                 enriched.joining_condition = jm.get("on_condition")
-                enriched.transformation_name = "ROUTINE"
-                enriched.transformed_logic = raw_sql  # keep exact SELECT expression
+                enriched.transformed_logic = raw_sql
+
             else:
-                # If not routine-by-join, ensure formula/direct rules are correct
-                if isinstance(expr, exp.Column):
+                # Respect NO_UPDATE / CONSTANT if already set
+                if enriched.rule_type in ("NO_UPDATE", "CONSTANT"):
+                    enriched.transformation_name = (
+                        enriched.transformation_name or enriched.rule_type
+                    )
+                    enriched.transformed_logic = raw_sql
+                    enriched.source_object_name = None
+                    enriched.source_field = None
+
+                elif isinstance(expr, exp.Column):
                     enriched.rule_type = enriched.rule_type or "DIRECT"
                     enriched.transformation_name = enriched.transformation_name or "DIRECT"
                     enriched.transformed_logic = enriched.transformed_logic or raw_sql
+
                 else:
                     enriched.rule_type = enriched.rule_type or "FORMULA"
                     enriched.transformation_name = enriched.transformation_name or "FORMULA"
-                    enriched.routine_or_formula_logic = enriched.routine_or_formula_logic or raw_sql
+                    enriched.routine_or_formula_logic = (
+                        enriched.routine_or_formula_logic or raw_sql
+                    )
                     enriched.transformed_logic = enriched.transformed_logic or raw_sql
+            # -----------------------------------------------------
 
             sttm_rows.append(enriched)
 
-        # return list of dicts
         return [asdict(r) for r in sttm_rows]
+
     
 
     def _load_initial_mapping(self, path: str) -> Dict[str, Dict[str, Any]]:
@@ -260,6 +316,18 @@ class STTMGeneratingAgentFull:
             source_field = f"{expr.table}.{expr.name}" if expr.table else expr.name
             rule_type = "DIRECT"
             routine_logic = None
+        elif isinstance(expr, exp.Null): # <--- NEW CHECK HERE
+            rule_type = "NO_UPDATE" 
+            routine_logic = None
+            source_obj = None
+            source_field = None  
+        elif isinstance(expr, exp.Literal): # <--- NEW CHECK FOR CONSTANT HERE
+            # Check if the literal is a constant string or number without any function wrapper
+            rule_type = "CONSTANT"
+            routine_logic = expr.this # The literal value itself
+            source_obj = None
+            source_field = None      
+
         else:
             # function/expression
             # if it references a join alias, might be lookup/routine later

@@ -4,14 +4,15 @@ import sys
 import os
 from typing import Dict, Any
 
-# Assuming src.core.base_agent exists
 sys.path.append(os.path.join(os.path.dirname(__file__), '../..'))
 from src.core.base_agent import BaseAgent
 
+
 class ConstantAgent(BaseAgent):
     """
-    Constant Agent handles mappings where the target column is assigned a 
-    static value specified in the Rule Context.
+    Constant Agent handles mappings where the target column is assigned a
+    static value defined in the *source Description column*
+    (format: constant:<value>)
     """
 
     def __init__(self):
@@ -22,30 +23,50 @@ class ConstantAgent(BaseAgent):
 
     def process(self, input_data: Dict[str, Any]) -> Dict[str, Any]:
         """
-        Process a CONSTANT mapping rule and generate SQL expression: 'Value' AS target_column.
+        Process a CONSTANT mapping rule and generate SQL expression.
 
-        Args:
-            input_data: Dictionary containing:
-                - constant_value: The static value
-                - target_column: Target column name 
-
-        Returns:
-            Dictionary with success status, SQL expression, and dependencies
+        Expected input:
+            - source_description: e.g. "constant:01"
+            - target_column: e.g. "0DISTR_CHAN"
         """
         try:
-            self.update_state("processing", f"Processing CONSTANT mapping for {input_data.get('target_column')}")
-
-            constant_value = input_data.get("constant_value")
             target_column = input_data.get("target_column")
-            
-            if constant_value is None or not target_column:
+            source_description = input_data.get("source_description")
+
+            self.update_state(
+                "processing",
+                f"Processing CONSTANT mapping for {target_column}"
+            )
+
+            if not target_column or not source_description:
                 return {
                     "success": False,
-                    "error": "Missing required fields: constant_value or target_column"
+                    "error": "Missing required fields: source_description or target_column"
                 }
 
-            # Generate SQL expression: wrap constant in single quotes for safety
-            sql_expression = f"'{constant_value}' AS {target_column}"
+            desc = source_description.strip()
+
+            # Validate & extract constant value
+            if not desc.lower().startswith("constant:"):
+                return {
+                    "success": False,
+                    "error": f"Invalid CONSTANT format: {source_description}"
+                }
+
+            constant_value = desc.split("constant:", 1)[1].strip()
+
+            if constant_value == "":
+                return {
+                    "success": False,
+                    "error": "Constant value is empty"
+                }
+
+            # Generate SQL
+            if constant_value.isdigit():
+                sql_expression = f"{constant_value} AS \"{target_column}\""
+            else:
+                sql_expression = f"'{constant_value}' AS \"{target_column}\""
+
 
             self.update_state("completed", results={
                 "sql_expression": sql_expression,
