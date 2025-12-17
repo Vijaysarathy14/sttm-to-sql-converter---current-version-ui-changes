@@ -267,11 +267,11 @@ class SQLConsolidatorAgentV2(BaseAgent):
                 self._extract_join_conditions(parsed, snippet)
             )
 
-            if not join_condition:
-                self.log_error(
-                    f"No join condition found for routine: {snippet.column_name}"
-                )
-                return None
+            # if not join_condition:
+            #     self.log_error(
+            #         f"No join condition found for routine: {snippet.column_name}"
+            #     )
+            #     return None
 
             # Build the subquery with remaining WHERE conditions
             subquery_alias = f"tmp_tbl{alias_counter}"
