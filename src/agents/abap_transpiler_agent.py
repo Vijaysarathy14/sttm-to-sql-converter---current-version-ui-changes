@@ -18,6 +18,7 @@ from sqlglot import expressions as exp, logger
 from src.core.base_agent import BaseAgent
 from pathlib import Path
 from src.utils.temp_directory_manager import get_abap_inputs_directory
+from janus.refiners.refiner import ReflectionRefiner
 
 current_dir = Path(__file__).parent.absolute()
 project_root = current_dir.parent.parent
@@ -119,6 +120,7 @@ class ABAPTranspilerAgent(BaseAgent):
                 target_language="sql",
                 target_version="4.0.0",
                 splitter_type="ast-strict",
+                refiner_types = [ReflectionRefiner],
                 max_tokens=4096,
                 prompt_templates=["simple_sql"],
                 context="",
