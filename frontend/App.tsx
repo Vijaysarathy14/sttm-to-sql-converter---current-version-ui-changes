@@ -453,6 +453,36 @@ const handleDownloadExcel = async () => {
     }
 };
 
+const handleDownloadExcelWorkbook = async () => {
+    console.log("📥 Download Excel Workbook clicked");
+    console.log("📥 sessionId:", sessionId);
+
+    if (!sessionId) {
+        console.warn("⚠️ Missing sessionId");
+        return;
+    }
+
+    try {
+        const blob = await backendService.downloadExcelWorkbook(sessionId);
+
+        console.log("✅ Excel workbook blob received");
+
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "sttm_all_transformations.xlsx";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+
+        setIsDownloadMenuOpen(false);
+
+    } catch (error) {
+        console.error("❌ Error downloading Excel workbook:", error);
+        setError("Failed to download Excel workbook");
+    }
+};
 
 
  const downloadBlob = (blob: Blob, extension: string) => {
@@ -641,20 +671,30 @@ const handleDownloadExcel = async () => {
                                     {isDownloadMenuOpen && (
                                         <div className="absolute right-0 mt-2 w-48 bg-white rounded-lg shadow-xl border border-slate-100 z-50 animate-fadeIn">
                                             <div className="py-1">
-                                                <button
-                                                    onClick={handleDownloadExcel}
-                                                    className="w-full text-left px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 hover:text-green-600 transition-colors flex items-center"
-                                                >
-                                                    <span className="w-6 font-mono text-xs text-slate-400 mr-2">XLS</span>
-                                                    Download Excel
-                                                </button>
-                                                <button
-                                                    onClick={handleDownloadSql}
-                                                    className="w-full text-left px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 hover:text-blue-600 transition-colors flex items-center border-t border-slate-100"
-                                                >
-                                                    <span className="w-6 font-mono text-xs text-slate-400 mr-2">SQL</span>
-                                                    Download SQL
-                                                </button>
+<button
+    onClick={handleDownloadExcel}
+    className="w-full text-left px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 hover:text-green-600 transition-colors flex items-center"
+>
+    <span className="w-6 font-mono text-xs text-slate-400 mr-2">XLS</span>
+    Download Excel (Selected Sheet)
+</button>
+
+<button
+    onClick={handleDownloadExcelWorkbook}
+    className="w-full text-left px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 hover:text-emerald-700 transition-colors flex items-center border-t border-slate-100"
+>
+    <span className="w-6 font-mono text-xs text-slate-400 mr-2">📚</span>
+    Download Excel Workbook
+</button>
+
+<button
+    onClick={handleDownloadSql}
+    className="w-full text-left px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 hover:text-blue-600 transition-colors flex items-center border-t border-slate-100"
+>
+    <span className="w-6 font-mono text-xs text-slate-400 mr-2">SQL</span>
+    Download SQL
+</button>
+
                                             </div>
                                         </div>
                                     )}

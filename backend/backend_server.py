@@ -302,7 +302,66 @@ def download_excel(session_id, sheet_name):
         download_name=f"{normalized_sheet}_sttm.xlsx",
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
+from openpyxl import load_workbook, Workbook
+import tempfile
+@app.route("/download_excel_workbook/<session_id>", methods=["GET"])
+def download_excel_workbook(session_id):
+    """
+    Download ONE consolidated Excel workbook
+    containing ALL transformation sheets.
+    """
 
+    if session_id not in active_sessions:
+        return jsonify({"error": "Session not found"}), 404
+
+    session = active_sessions[session_id]
+
+    if session.status != "completed" or not session.result:
+        return jsonify({"error": "Processing not completed"}), 400
+
+    # 🔥 SAME traversal logic you already use
+    json_content = session.result.get("json_content", {})
+    orchestrator_results = (
+        json_content.get("orchestrator_state", {}).get("results", {})
+    )
+
+    excel_files = []
+
+    for _, file_result in orchestrator_results.items():
+        file_excels = file_result.get("excel_outputs", {})
+        for _, excel_path in file_excels.items():
+            if os.path.exists(excel_path):
+                excel_files.append(excel_path)
+
+    if not excel_files:
+        return jsonify({"error": "No Excel files found"}), 404
+
+    # 🧩 Create consolidated workbook
+    consolidated_wb = Workbook()
+    consolidated_wb.remove(consolidated_wb.active)
+
+    for excel_path in excel_files:
+        src_wb = load_workbook(excel_path)
+        src_ws = src_wb.active
+
+        sheet_name = os.path.basename(excel_path).replace("_sttm.xlsx", "")[:31]
+        tgt_ws = consolidated_wb.create_sheet(title=sheet_name)
+
+        for row in src_ws.iter_rows(values_only=True):
+            tgt_ws.append(row)
+
+    output_path = os.path.join(
+        tempfile.gettempdir(),
+        f"{session_id}_ALL_STTM.xlsx"
+    )
+    consolidated_wb.save(output_path)
+
+    return send_file(
+        output_path,
+        as_attachment=True,
+        download_name="STTM_All_Transformations.xlsx",
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
 
 
 def run_main_py(session: ProcessingSession):

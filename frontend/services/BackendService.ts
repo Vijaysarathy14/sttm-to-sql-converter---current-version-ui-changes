@@ -227,6 +227,22 @@ async downloadExcel(sessionId: string, sheetName: string): Promise<Blob> {
     return blob;
 }
 
+async downloadExcelWorkbook(sessionId: string): Promise<Blob> {
+    console.log("⬇️ [downloadExcelWorkbook] sessionId:", sessionId);
+
+    const url = `${BACKEND_URL}/download_excel_workbook/${sessionId}`;
+    console.log("⬇️ [downloadExcelWorkbook] URL:", url);
+
+    const response = await fetch(url);
+
+    if (!response.ok) {
+        throw new Error("Failed to download Excel workbook");
+    }
+
+    return await response.blob();
+}
+
+
 
   /* ---------- Cleanup ---------- */
 
