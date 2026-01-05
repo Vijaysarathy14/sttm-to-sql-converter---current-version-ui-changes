@@ -192,6 +192,24 @@ class ABAPTranspilerAgent(BaseAgent):
             error_msg = f"Error processing ABAP routine: {str(e)}"
             self.update_state("error", error_message=error_msg)
             return {"success": False, "error": error_msg}
+    def _sanitize_abap_text(self, text: str) -> str:
+        """
+        Remove hidden / non-breaking / invalid Unicode characters
+        that break Janus ABAP parser.
+        """
+        if not text:
+            return text
+
+        # Replace non-breaking space with normal space
+        text = text.replace("\u00A0", " ")
+
+        # Remove BOM if present
+        text = text.replace("\ufeff", "")
+
+        # Normalize newlines
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+
+        return text
 
     def _read_abap_code(self, abap_routine: str) -> str:
         """
@@ -237,8 +255,9 @@ class ABAPTranspilerAgent(BaseAgent):
             # -----------------------------------------------------------------
             if os.path.exists(exact_path):
                 self.log_info(f"[ABAP] File found: {exact_path}")
-                with open(exact_path, "r", encoding="utf-8") as f:
-                    return f.read()
+                with open(exact_path, "r", encoding="utf-8", errors="replace") as f:
+                    content = f.read()
+                    return self._sanitize_abap_text(content)
 
             # -----------------------------------------------------------------
             # STEP 4: Case-insensitive search in the folder
@@ -541,10 +560,14 @@ class ABAPTranspilerAgent(BaseAgent):
             with tempfile.TemporaryDirectory() as temp_dir:
                 # Write ABAP code to temporary file
                 abap_file = os.path.join(temp_dir, f"{target_column}.abap")
+                clean_abap = self._sanitize_abap_text(abap_code)
+
                 with open(abap_file, "w", encoding="utf-8") as f:
-                    f.write("class demo1 implementation.\nMETHOD demo2.\n")
-                    f.write(abap_code)
-                    f.write("ENDMETHOD. \nendclass.")
+                    f.write("CLASS demo1 IMPLEMENTATION.\n")
+                    f.write("  METHOD demo2.\n")
+                    f.write(clean_abap + "\n")
+                    f.write("  ENDMETHOD.\n")
+                    f.write("ENDCLASS.\n")
 
                 # Create output directory
                 output_dir = os.path.join(temp_dir, "output")

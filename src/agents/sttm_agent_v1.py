@@ -124,6 +124,7 @@ class STTMGeneratingAgentFull:
             # ------------------------------------------------
 
             # Enrich using initial STTM mapping
+            print("ENRICHING FROM INITIAL MAPPING",fallback)
             enriched = self._enrich_from_initial(fallback)
 
             # Apply HEADER override AGAIN (after enrichment)
@@ -179,52 +180,78 @@ class STTMGeneratingAgentFull:
     
 
     def _load_initial_mapping(self, path: str) -> Dict[str, Dict[str, Any]]:
-        print("LOAD INITIAL MAPPING")
-        """
-        Loads initial mapping file (CSV or TSV). Tries to detect delimiter.
-        Maps by:
-          1) Field (e.g., '0MATERIAL') -> full row
-          2) Field stripped leading '0' (e.g., 'MATERIAL') -> full row
-        :param path: file path
-        """
-        if not os.path.exists(path):
-            print(f"[initial mapping] file not found: {path}")
-            return {}
+        import pandas as pd
 
-        # detect delimiter by reading header
-        with open(path, "r", encoding="utf-8") as f:
-            first_line = f.readline()
-        delimiter = "\t" if "\t" in first_line else ","
+        # ---------- RAW READ ----------
+        df_raw = pd.read_csv(path, header=None)
 
+        # ---------- FIND HEADER ROW ----------
+        header_index = None
+        for idx, val in enumerate(df_raw[0].astype(str)):
+            if val.strip().isdigit():
+                header_index = idx - 1
+                break
+
+        if header_index is None:
+            raise ValueError("❌ Could not detect STTM header row dynamically")
+
+        # self.logger.info(f"🧭 Detected STTM header row at index: {header_index}")
+
+        # ---------- READ WITH HEADER ----------
+        df = pd.read_csv(path, skiprows=header_index)
+        df.columns = [c.strip().lower() for c in df.columns]
+
+        # self.logger.info(f"INSIDE LOAD INITIAL MAPPING {df.columns.tolist()}")
+
+        # ---------- REQUIRED COLUMNS ----------
+        required_cols = [
+            "field name",
+            "description",
+            "key",
+            "data type",
+            "length",
+            "rule type",
+            "description.1",
+            "key.1",
+            "data type.1",
+            "length.1",
+            "rule context"
+        ]
+
+        for col in required_cols:
+            if col not in df.columns:
+                raise ValueError(f"❌ Required column missing in STTM: {col}")
+
+        # ---------- BUILD MAPPING ----------
         mapping = {}
-        with open(path, newline='', encoding="utf-8") as csvfile:
-            reader = csv.DictReader(csvfile, delimiter=delimiter)
-            for row in reader:
-                # try to find 'Field' column or fallback to a header likely containing target
-                field_key = None
-                for candidate in ("Field", "Target Column", "Target", "FIELD"):
-                    if candidate in row and row[candidate]:
-                        field_key = row[candidate].strip()
-                        break
-                # fallback: try column at index 8 by splitting header
-                if not field_key:
-                    # try to infer the 9th column based on earlier samples (best-effort)
-                    possible_keys = [k for k in row.keys() if row[k] and len(row[k]) <= 64]
-                    field_key = possible_keys[0] if possible_keys else None
 
-                if not field_key:
-                    continue
+        for _, row in df.iterrows():
+            field_name = str(row["field name"]).strip().upper()
 
-                field_key_up = field_key.upper()
-                mapping[field_key_up] = row
+            if not field_name or field_name == "NAN":
+                continue
 
-                # also map by stripped leading zero (0MATERIAL -> MATERIAL)
-                stripped = re.sub(r"^0+", "", field_key_up)
-                if stripped != field_key_up:
-                    mapping[stripped] = row
+            mapping[field_name] = {
+                # SOURCE
+                "source_field_description": row["description"],
+                "source_key_flag": row["key"],
+                "source_field_data_type": row["data type"],
+                "source_field_length": row["length"],
 
-        print(f"[initial mapping] loaded {len(mapping)} entries from {path}")
+                # TARGET
+                "target_column_description": row["description.1"],
+                "target_infoobject_key_flag": row["key.1"],
+                "target_infoobject_data_type": row["data type.1"],
+                "target_infoobject_length": row["length.1"],
+
+                # RULE
+                "rule_type": row["rule type"],
+                "rule_context": row["rule context"]
+            }
+
+        # self.logger.info(f"✅ Initial STTM mapping loaded successfully: {len(mapping)} rows")
         return mapping
+
 
     # ---------------------------
     # SQL parsing helpers
@@ -412,48 +439,74 @@ class STTMGeneratingAgentFull:
     # ---------------------------
     def _enrich_from_initial(self, fallback: STTMRow) -> STTMRow:
         if not self.initial_map:
+            print("❌ [STTM] Initial mapping not loaded")
             return fallback
 
-        # try keys: full 0NAME and plain NAME
-        key1 = (fallback.target_infoobject_name or "").upper()
-        key2 = (fallback.target_infoobject_column_name or "").upper()
-        initial_row = None
-        if key1 in self.initial_map:
-            initial_row = self.initial_map[key1]
-        elif key2 in self.initial_map:
-            initial_row = self.initial_map[key2]
+        raw_key = fallback.source_field or ""
 
-        if not initial_row:
+        # Normalize lookup key
+        if "." in raw_key:
+            key = raw_key.split(".")[-1].strip().upper()
+        else:
+            key = raw_key.strip().upper()
+
+        print("\n================ STTM ENRICH DEBUG ================")
+        print(f"🔍 Lookup key           : {key}")
+
+        if not key or key == "NAN":
+            print("⚠ Constant / derived column – skipping enrichment")
+            print("==================================================")
             return fallback
 
-        # Attempt to map common fields from initial_row to STTMRow fields
-        def get(k):
-            return initial_row.get(k) or initial_row.get(k.upper()) or initial_row.get(k.lower())
+        row = self.initial_map.get(key)
 
-        # Map common columns if present
-        fallback.target_infoobject_name = fallback.target_infoobject_name or get("Field") or fallback.target_infoobject_name
-        fallback.target_infoobject_column_name = fallback.target_infoobject_column_name or (get("Field") or fallback.target_infoobject_column_name)
-        fallback.target_column_description = fallback.target_column_description or get("Description") or get("Target Description")
-        fallback.target_infoobject_key_flag = fallback.target_infoobject_key_flag if fallback.target_infoobject_key_flag is not None else self._to_bool(get("Key"))
-        fallback.target_infoobject_data_type = fallback.target_infoobject_data_type or get("Data Type") or get("Datatype")
-        fallback.target_infoobject_length = fallback.target_infoobject_length or self._to_int(get("Length"))
+        if not row:
+            print("❌ Mapping found        : NO")
+            print("==================================================")
+            return fallback
 
-        # transformation order/name from S.no or Rule
-        fallback.transformation_order = fallback.transformation_order or self._to_int(get("S.no") or get("S.NO") or get("s.no"))
-        fallback.transformation_name = fallback.transformation_name or get("Rule") or fallback.transformation_name
+        print("✅ Mapping found        : YES")
 
-        # source fields: try Source Dataset/Source
-        fallback.source_object_name = fallback.source_object_name or get("Source Dataset") or get("Source")
-        source_field_candidate = get("Source") or get("Source Field") or get("SOURCE")
-        if source_field_candidate:
-            # if it contains dots or table name, sanitize
-            fallback.source_field = fallback.source_field or source_field_candidate
+        # -------- SOURCE --------
+        fallback.source_field_description = (
+            fallback.source_field_description
+            or row["source_field_description"]
+        )
+        fallback.source_key_flag = (
+            fallback.source_key_flag
+            if fallback.source_key_flag is not None
+            else self._to_bool(row["source_key_flag"])
+        )
+        fallback.source_field_data_type = (
+            fallback.source_field_data_type
+            or row["source_field_data_type"]
+        )
+        fallback.source_field_length = (
+            fallback.source_field_length
+            or self._to_int(row["source_field_length"])
+        )
 
-        # rule context
-        rule_ctx = get("Rule Context") or get("Rule_Context") or get("RuleContext")
-        if rule_ctx:
-            # if rule_ctx looks like abap file or function, keep as is
-            fallback.routine_or_formula_logic = fallback.routine_or_formula_logic or rule_ctx
+        # -------- TARGET --------
+        fallback.target_column_description = (
+            fallback.target_column_description
+            or row["target_column_description"]
+        )
+        fallback.target_infoobject_key_flag = (
+            fallback.target_infoobject_key_flag
+            if fallback.target_infoobject_key_flag is not None
+            else self._to_bool(row["target_infoobject_key_flag"])
+        )
+        fallback.target_infoobject_data_type = (
+            fallback.target_infoobject_data_type
+            or row["target_infoobject_data_type"]
+        )
+        fallback.target_infoobject_length = (
+            fallback.target_infoobject_length
+            or self._to_int(row["target_infoobject_length"])
+        )
+
+        print("✔ Enrichment applied successfully")
+        print("==================================================")
 
         return fallback
 

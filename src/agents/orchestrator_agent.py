@@ -11,6 +11,7 @@ import sys
 import os
 sys.path.append(os.path.join(os.path.dirname(__file__), '../..'))
 
+from src.agents.sttm_agent_v1 import STTMGeneratingAgentFull
 from src.core.base_agent import BaseAgent
 from src.core.models import STTMMapping, STTMDefinition, MappingType, SQLSnippet, ConsolidatedSQL
 # Import will be done dynamically to avoid circular imports
@@ -164,6 +165,12 @@ class OrchestratorAgent(BaseAgent):
 
                 source_table = raw_source_table.split()[0]
                 target_table = raw_target_table.split()[-1]
+                sttm_path = state.get("sttm_path")
+
+                # 🔥 Recreate STTM agent WITH input STTM as mapping source
+                self.sttm_agent = STTMGeneratingAgentFull(
+                    initial_mapping_path=sttm_path
+                )
                 sttm_rows = self.sttm_agent.generate_from_sql(
                 sql_script,
                 header_metadata={
