@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { ColumnTransformation } from '../services/BackendService';
+import backendService, { ColumnTransformation } from '../services/BackendService';
 import { ChevronDownIcon, ChevronRightIcon, ArrowRightCircleIcon, CalculatorIcon, CodeBracketSquareIcon } from './icons';
 
 interface ColumnTransformationsProps {
@@ -8,6 +8,8 @@ interface ColumnTransformationsProps {
   isEditable?: boolean;
   selectedSource: string;
   onSourceChange: (source: string) => void;
+  sessionId: string; 
+  onSqlUpdate: (newSql: string) => void;
 }
 
 const ColumnTransformations: React.FC<ColumnTransformationsProps> = ({
@@ -15,10 +17,13 @@ const ColumnTransformations: React.FC<ColumnTransformationsProps> = ({
   onTransformationUpdate,
   isEditable = false,
   selectedSource,
-  onSourceChange
+  onSourceChange,
+  sessionId,
+  onSqlUpdate
 }) => {
   const [expandedRows, setExpandedRows] = useState<Set<number>>(new Set());
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   const toggleExpanded = (index: number) => {
     const newExpanded = new Set(expandedRows);
@@ -43,6 +48,33 @@ const ColumnTransformations: React.FC<ColumnTransformationsProps> = ({
       .filter(({ data }) => data.sourceName === selectedSource);
   }, [transformations, selectedSource]);
 
+  const handleSaveAllChanges = async () => {
+        if (!sessionId) {
+        alert("No active session found. Please re-generate SQL first.");
+        return;
+        }
+
+        setIsSaving(true);
+        try {
+        // Filter current sheet transformations to send to backend
+        const sheetTransformations = transformations.filter(t => t.sourceName === selectedSource);
+
+        const result = await backendService.updateTransformations(
+            sessionId,
+            selectedSource,
+            sheetTransformations
+        );
+
+        if (result.success) {
+            onSqlUpdate(result.consolidated_sql);
+            setEditingIndex(null);
+        }
+        } catch (err: any) {
+        alert("Error updating SQL: " + err.message);
+        } finally {
+        setIsSaving(false);
+        }
+    };
   const getMappingTypeColor = (type: string) => {
     switch (type?.toUpperCase()) {
       case 'DIRECT':
@@ -51,6 +83,8 @@ const ColumnTransformations: React.FC<ColumnTransformationsProps> = ({
         return 'bg-green-100 text-green-800';
       case 'ROUTINE':
         return 'bg-purple-100 text-purple-800';
+      case 'NO UPDATE':
+        return 'bg-purple-100 text-red-800';
       default:
         return 'bg-gray-100 text-gray-800';
     }
@@ -64,6 +98,8 @@ const ColumnTransformations: React.FC<ColumnTransformationsProps> = ({
         return <CalculatorIcon className="w-5 h-5" />;
       case 'ROUTINE':
         return <CodeBracketSquareIcon className="w-5 h-5" />;
+      case 'NO_UPDATE':
+        return <ArrowRightCircleIcon className="w-5 h-5" />;
       default:
         return <span className="text-sm">?</span>;
     }
@@ -74,6 +110,26 @@ const ColumnTransformations: React.FC<ColumnTransformationsProps> = ({
       onTransformationUpdate(index, field, value);
     }
   };
+
+  const handleSaveChanges = async () => {
+    if (editingIndex === null) return;
+    try {
+        // 1. Call the service to update backend
+        const result = await backendService.updateTransformations(
+            sessionId, // Pass this from parent state
+            selectedSource, 
+            transformations // The current state of all transformations for this sheet
+            );
+
+        if (result.success) {
+        // 2. Notify parent to refresh the SQL view
+            if (onSqlUpdate) onSqlUpdate(result.consolidated_sql);
+            setEditingIndex(null);
+            }
+        } catch (err) {
+            alert("Error updating SQL: " + err.message);
+    }
+    };
 
   const renderField = (index: number, label: string, field: keyof ColumnTransformation, value: string = '', isTextArea: boolean = false) => (
     <div className="mb-4">
@@ -246,12 +302,15 @@ const ColumnTransformations: React.FC<ColumnTransformationsProps> = ({
                         {isEditable && (
                             <div className="flex justify-end mb-2">
                               {editingIndex === index ? (
-                                  <button
-                                      onClick={() => setEditingIndex(null)}
-                                      className="px-3 py-1.5 text-xs font-medium bg-orange-500 text-white rounded-md hover:bg-orange-600 shadow-sm transition-all"
-                                  >
-                                      Save Changes
-                                  </button>
+                                    <span className="text-xs font-semibold text-orange-600 animate-pulse">
+                                            Currently Editing
+                                        </span>
+//                                   <button
+//                                       onClick = {handleSaveChanges}
+//                                       className="px-3 py-1.5 text-xs font-medium bg-orange-500 text-white rounded-md hover:bg-orange-600 shadow-sm transition-all"
+//                                   >
+//                                       Save Changes
+//                                   </button>
                               ) : (
                                   <button
                                       onClick={() => setEditingIndex(index)}
@@ -330,6 +389,7 @@ const ColumnTransformations: React.FC<ColumnTransformationsProps> = ({
                                             <option value="DIRECT">DIRECT</option>
                                             <option value="FORMULA">FORMULA</option>
                                             <option value="ROUTINE">ROUTINE</option>
+                                            <option value="NO UPDATE">NO_UPDATE</option>
                                         </select>
                                     ) : (
                                         <div className="text-sm text-slate-600 bg-white text-black ">
@@ -339,7 +399,9 @@ const ColumnTransformations: React.FC<ColumnTransformationsProps> = ({
                                             'Formula-based transformation - Uses SQL functions and expressions'}
                                             {transformation.mappingType === 'ROUTINE' &&
                                             'ABAP routine conversion - Complex business logic converted to SQL'}
-                                            {!['DIRECT', 'FORMULA', 'ROUTINE'].includes(transformation.mappingType) &&
+                                            {transformation.mappingType === 'NO_UPDATE' &&
+                                            'Direct field mapping - Simple one-to-one field copy'}
+                                            {!['DIRECT', 'FORMULA', 'ROUTINE', 'NO_UPDATE'].includes(transformation.mappingType) &&
                                             'Unknown transformation type'}
                                         </div>
                                     )}
@@ -357,18 +419,60 @@ const ColumnTransformations: React.FC<ColumnTransformationsProps> = ({
       </div>
 
       {/* Footer */}
-      <div className="bg-slate-50 px-6 py-3 border-t border-slate-200">
-        <div className="flex items-center justify-between text-sm text-slate-600">
-          <div className="flex items-center space-x-4">
-            <span>📊 {filteredTransformations.filter(({data: t}) => t.mappingType === 'DIRECT').length} Direct</span>
-            <span>📐 {filteredTransformations.filter(({data: t}) => t.mappingType === 'FORMULA').length} Formula</span>
-            <span>⚙️ {filteredTransformations.filter(({data: t}) => t.mappingType === 'ROUTINE').length} Routine</span>
-          </div>
-          <span>Click rows to expand details</span>
-        </div>
-      </div>
+{/* Updated Footer with Save All Logic */}
+<div className="sticky bottom-0 bg-slate-50 px-6 py-4 border-t border-slate-200 flex flex-col sm:flex-row justify-between items-center gap-4 z-20 shadow-[0_-10px_15px_-3px_rgba(0,0,0,0.05)]">
+  
+  {/* Stats Display (Left Side) */}
+  <div className="flex items-center space-x-6 text-sm text-slate-600">
+    <div className="flex items-center">
+      <span className="w-3 h-3 rounded-full bg-blue-500 mr-2"></span>
+      <span>{filteredTransformations.filter(({data: t}) => t.mappingType === 'DIRECT').length} Direct</span>
+    </div>
+    <div className="flex items-center">
+      <span className="w-3 h-3 rounded-full bg-green-500 mr-2"></span>
+      <span>{filteredTransformations.filter(({data: t}) => t.mappingType === 'FORMULA').length} Formula</span>
+    </div>
+    <div className="flex items-center">
+      <span className="w-3 h-3 rounded-full bg-purple-500 mr-2"></span>
+      <span>{filteredTransformations.filter(({data: t}) => t.mappingType === 'ROUTINE').length} Routine</span>
+    </div>
+    <div className="flex items-center">
+      <span className="w-3 h-3 rounded-full bg-red-500 mr-2"></span>
+      <span>{filteredTransformations.filter(({data: t}) => t.mappingType === 'NO_UPDATE').length} No_Update</span>
+    </div>
+  </div>
+
+  {/* Main Action (Right Side) */}
+  {isEditable && (
+    <div className="flex items-center space-x-4">
+      {editingIndex !== null && (
+        <span className="hidden lg:block text-xs font-medium text-orange-600 italic">
+          ⚠️ You have unsaved changes in the sheet.
+        </span>
+      )}
+      <button
+        type="button"
+        onClick={handleSaveAllChanges}
+        disabled={isSaving}
+        className="inline-flex items-center justify-center bg-orange-600 text-white font-bold py-2.5 px-10 rounded-lg hover:bg-orange-700 transition-all shadow-md disabled:bg-slate-400 disabled:cursor-not-allowed min-w-[280px]"
+      >
+        {isSaving ? (
+          <>
+            <svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-white" fill="none" viewBox="0 0 24 24">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            Updating SQL
+          </>
+        ) : (
+          'Save Changes'
+        )}
+      </button>
+    </div>
+  )}
+</div>
+      
     </div>
   );
 };
-
 export default ColumnTransformations;
