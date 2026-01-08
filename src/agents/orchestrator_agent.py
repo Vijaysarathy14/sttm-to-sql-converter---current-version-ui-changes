@@ -138,6 +138,7 @@ class OrchestratorAgent(BaseAgent):
 
                 result = self.sql_consolidator.process(consolidation_input)
                 state["consolidated_sql"] = result["consolidated_sql"]
+                state["column_transformations"] = result["column_transformations"]
                 state["status"] = "completed"
                 self.log_info("SQL consolidation completed successfully")
                 return state
@@ -171,8 +172,8 @@ class OrchestratorAgent(BaseAgent):
                 self.sttm_agent = STTMGeneratingAgentFull(
                     initial_mapping_path=sttm_path
                 )
-                sttm_rows = self.sttm_agent.generate_from_sql(
-                sql_script,
+                sttm_rows = self.sttm_agent.generate_from_column_transformations(
+                column_transformations=state["column_transformations"],
                 header_metadata={
                     "source_header_name": source_table,
                     "target_header_name": target_table
@@ -433,6 +434,7 @@ class OrchestratorAgent(BaseAgent):
                     "sql_snippets": final_state.get("sql_snippets", []),
                     "sttm_rows": final_state.get("sttm_rows", []),
                     "consolidated_sql": final_state.get("consolidated_sql"),
+                    "column_transformations": final_state.get("column_transformations", []),
                     "excel_outputs": final_state.get("excel_outputs", {}),
                     "errors": final_state.get("errors", []),
                     "status": final_state.get("status"),
@@ -452,6 +454,7 @@ class OrchestratorAgent(BaseAgent):
                     "success": True,
                     "file": sttm_name,
                     "consolidated_sql": final_state.get("consolidated_sql"),
+                    "column_transformations": final_state.get("column_transformations", []),
                     "sql_snippets_count": len(final_state.get("sql_snippets", [])),
                     "sttm_rows": final_state.get("sttm_rows", [])
                 }

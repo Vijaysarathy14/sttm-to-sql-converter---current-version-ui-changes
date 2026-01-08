@@ -65,119 +65,93 @@ class STTMGeneratingAgentFull:
     # ---------------------------
     # Public API
     # ---------------------------
-    def generate_from_sql(
+    def generate_from_column_transformations(
         self,
-        sql_text: str,
-        header_metadata: Optional[Dict[str, str]] = None
+        column_transformations: List[Dict[str, Any]],
+        header_metadata: Dict[str, str]
     ) -> List[Dict[str, Any]]:
-        print("INSIDE GENERATE FROM SQL")
 
-        """
-        Main entry: parse SQL and produce STTM JSON rows.
-        :param sql_text: consolidated SQL string
-        :param header_metadata: {
-            "source_header_name": "...",
-            "target_header_name": "..."
-        }
-        :return: list of STTM rows as dicts
-        """
+        source_table = header_metadata["source_header_name"]
+        target_infoobject_name = header_metadata["target_header_name"]
 
-        # ---------------- HEADER METADATA ----------------
-        source_name_header = None
-        target_name_header = None
-        default_transformation_name = None
+        sttm_rows = []
+        sno = 1
 
-        if header_metadata:
-            source_name_header = header_metadata.get("source_header_name")
-            target_name_header = header_metadata.get("target_header_name")
+        for col in column_transformations:
+            mapping_type = col.get("rule_type", "DIRECT").upper()
+            expression = col.get("expression")
+            dependencies = col.get("dependencies", [])
 
-            if source_name_header and target_name_header:
-                default_transformation_name = (
-                    f"[{source_name_header} -> {target_name_header}]"
-                )
-        # -------------------------------------------------
+            # -------------------------------
+            # SOURCE FIELD (FIXED)
+            # -------------------------------
+            source_field = None
+            if mapping_type == "DIRECT" and expression:
+                source_field = self._extract_source_column(expression)
 
-        parsed = sqlglot.parse_one(sql_text, read="tsql")
-        target_table = self._extract_target_table(parsed)
-        select_items = self._extract_select_items(parsed)
-        join_map = self._extract_joins_map(parsed)
-        where_sql = self._extract_where(parsed)
+            # -------------------------------
+            # ROUTINE / FORMULA LOGIC
+            # -------------------------------
+            routine_or_formula_logic = None
+            if mapping_type in ("FORMULA", "ROUTINE"):
+                routine_or_formula_logic = expression
 
-        sttm_rows: List[STTMRow] = []
+            # -------------------------------
+            # LOOKUP TABLE
+            # -------------------------------
+            lookup_table_name = None
+            if dependencies:
+                lookup_table_name = ",".join(dependencies)
 
-        for idx, item in enumerate(select_items, start=1):
-            alias = item.get("alias")
-            expr = item["expr"]
-            raw_sql = item["raw_sql"]
+            # -------------------------------
+            # BUILD STTM ROW
+            # -------------------------------
+            sttm_row = STTMRow(
+                sno=sno,
 
-            # ---------------- BASELINE ROW ----------------
-            fallback = self._fallback_build_row(
-                idx, target_table, alias, expr, raw_sql, join_map, where_sql
+                # TARGET
+                target_infoobject_name=target_infoobject_name,
+                target_infoobject_column_name=col.get("target_column"),
+                target_column_description=None,
+                target_infoobject_key_flag=None,
+                target_infoobject_data_type=None,
+                target_infoobject_length=None,
+
+                # TRANSFORMATION
+                transformation_order=sno,
+                transformation_name=f"[{source_table} -> {target_infoobject_name}]",
+
+                # SOURCE
+                source_object_name=source_table if source_field else None,
+                source_field=source_field,
+                source_field_description=None,
+                source_key_flag=None,
+                source_field_data_type=None,
+                source_field_length=None,
+
+                # RULE
+                rule_type=mapping_type,
+                routine_or_formula_logic=routine_or_formula_logic,
+
+                # LOOKUP / JOIN / FILTER
+                lookup_table_name=lookup_table_name,
+                joining_condition=col.get("joining_condition"),
+                filter_condition=col.get("filter_condition"),
+
+                # TRACEABILITY
+                transformed_logic=expression
             )
 
-            # Apply HEADER override BEFORE enrichment
-            if target_name_header:
-                fallback.target_infoobject_name = target_name_header
+            # -------------------------------
+            # ✅ ENRICH USING INITIAL MAPPING
+            # -------------------------------
+            sttm_row = self._enrich_from_initial(sttm_row)
 
-            if default_transformation_name:
-                fallback.transformation_name = default_transformation_name
-            # ------------------------------------------------
+            sttm_rows.append(asdict(sttm_row))
+            sno += 1
 
-            # Enrich using initial STTM mapping
-            print("ENRICHING FROM INITIAL MAPPING",fallback)
-            enriched = self._enrich_from_initial(fallback)
-
-            # Apply HEADER override AGAIN (after enrichment)
-            if target_name_header:
-                enriched.target_infoobject_name = target_name_header
-
-            if default_transformation_name:
-                enriched.transformation_name = default_transformation_name
-            # ------------------------------------------------
-
-            # ---------------- RULE TYPE DETECTION ----------------
-            referenced_alias = self._find_first_alias_in_expr(expr, join_map)
-
-            if referenced_alias and join_map.get(referenced_alias, {}).get("subquery_sql"):
-                # ROUTINE via join subquery
-                jm = join_map[referenced_alias]
-                enriched.rule_type = "ROUTINE"
-                enriched.routine_or_formula_logic = jm["subquery_sql"]
-                enriched.lookup_table_name = self._extract_table_name_from_subquery(
-                    jm["subquery_sql"]
-                )
-                enriched.joining_condition = jm.get("on_condition")
-                enriched.transformed_logic = raw_sql
-
-            else:
-                # Respect NO_UPDATE / CONSTANT if already set
-                if enriched.rule_type in ("NO_UPDATE", "CONSTANT"):
-                    enriched.transformation_name = (
-                        enriched.transformation_name or enriched.rule_type
-                    )
-                    enriched.transformed_logic = raw_sql
-                    enriched.source_object_name = None
-                    enriched.source_field = None
-
-                elif isinstance(expr, exp.Column):
-                    enriched.rule_type = enriched.rule_type or "DIRECT"
-                    enriched.transformation_name = enriched.transformation_name or "DIRECT"
-                    enriched.transformed_logic = enriched.transformed_logic or raw_sql
-
-                else:
-                    enriched.rule_type = enriched.rule_type or "FORMULA"
-                    enriched.transformation_name = enriched.transformation_name or "FORMULA"
-                    enriched.routine_or_formula_logic = (
-                        enriched.routine_or_formula_logic or raw_sql
-                    )
-                    enriched.transformed_logic = enriched.transformed_logic or raw_sql
-            # -----------------------------------------------------
-
-            sttm_rows.append(enriched)
-
-        return [asdict(r) for r in sttm_rows]
-
-    
+        return sttm_rows
+        
 
     def _load_initial_mapping(self, path: str) -> Dict[str, Dict[str, Any]]:
         import pandas as pd
@@ -437,6 +411,29 @@ class STTMGeneratingAgentFull:
     # ---------------------------
     # Enrich a fallback row using initial mapping (if present)
     # ---------------------------
+
+    def _extract_source_column(self, expression: str) -> Optional[str]:
+        """
+        Extract column name from expressions like:
+        "TABLE".COL AS "ALIAS"
+        TABLE.COL
+        COL
+        """
+        if not expression:
+            return None
+
+        expr = expression.upper()
+
+        # Remove AS alias
+        if " AS " in expr:
+            expr = expr.split(" AS ")[0]
+
+        # Remove table prefix
+        if "." in expr:
+            expr = expr.split(".")[-1]
+
+        # Remove quotes
+        return expr.replace('"', '').strip()
     def _enrich_from_initial(self, fallback: STTMRow) -> STTMRow:
         if not self.initial_map:
             print("❌ [STTM] Initial mapping not loaded")

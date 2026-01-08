@@ -38,6 +38,19 @@ class SQLConsolidatorAgentV2(BaseAgent):
     def process(self, input_data: Dict[str, Any]) -> Dict[str, Any]:
         """Main processing method for SQL consolidation."""
         try:
+            sql_snippets = input_data["sql_snippets"]
+            column_transformations = []
+
+            for snippet in sql_snippets:
+                column_transformations.append({
+                    "target_column": snippet["column_name"],
+                    "expression": snippet["sql_expression"],
+                    "dependencies": snippet.get("dependencies", []),
+                    "source_table": snippet.get("source_table"),
+                    "target_table": snippet.get("target_table"),
+                    "rule_type": snippet.get("mapping_type")
+                })
+            
             self.update_state(
                 "processing", "Consolidating SQL snippets with fixed ABAP routine logic"
             )
@@ -85,6 +98,7 @@ class SQLConsolidatorAgentV2(BaseAgent):
                 return {
                     "success": True,
                     "consolidated_sql": refined_sql,
+                    "column_transformations": column_transformations,
                     "metadata": {
                         "snippets_processed": len(sql_snippets),
                         "consolidation_method": "fixed_v2",

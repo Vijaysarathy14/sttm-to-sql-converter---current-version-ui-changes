@@ -9,7 +9,6 @@ Only focus on translating SELECT queries; ignore other functions, methods, or va
     ABAP code: select a into b from tbl1 where d = TRAN_STRUCTURE-zzean11 and e = 'BASE'.
     Converted result: select a,d,e from tbl1 where d = TRAN_STRUCTURE-zzean11 and e = 'BASE'.
     Explanation: columns a,d,e are referenced in query and hence need to be added to the select clause.
-- If the ABAP SELECT statement fetches a single record (like SELECT ... INTO or READ TABLE), convert it to "SELECT TOP 1 ..." in SQL Server syntax.
 - Do not store the SELECT statement result anywhere; do not use INTO or variables inside SELECT statements. Do not include '@' symbols inside SELECT statements.
 - If a WHERE clause compares two columns, convert it into a subquery format. Example: "WHERE /bic/bw_eanupc = TRAN_STRUCTURE-zzean11" → "WHERE BIC_BW_EANUPC IN (SELECT zzean11 FROM TRAN_STRUCTURE)".
 - Combine all SELECT statements with subqueries and joins as needed into a single inline SQL query.
