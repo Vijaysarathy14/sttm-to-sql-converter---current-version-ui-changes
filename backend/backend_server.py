@@ -47,7 +47,7 @@ app = Flask(__name__)
 #     allow_headers=["Content-Type", "Authorization"]
 # )
 CORS(app, origins=[
-    'https://llm-frontend-app-d9addfd6cvhqfsfw.canadaeast-01.azurewebsites.net'
+    'https://sttm-to-sql-frontendapp-eyfceuezfedjh5ev.eastus2-01.azurewebsites.net/'
 ], methods=['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
    allow_headers=['Content-Type', 'Authorization'])
 
