@@ -59,6 +59,7 @@ class STTMGeneratingAgentFull:
         :param initial_mapping_path: optional path to the original mapping CSV/TSV to enrich output
         """
         self.initial_map = {}
+        print("initial_mapping", initial_mapping_path)
         if initial_mapping_path:
             self.initial_map = self._load_initial_mapping(initial_mapping_path)
 

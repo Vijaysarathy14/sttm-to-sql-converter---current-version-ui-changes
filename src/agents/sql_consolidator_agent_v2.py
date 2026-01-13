@@ -573,6 +573,7 @@ class SQLConsolidatorAgentV2(BaseAgent):
     ⚠️ Formatting Rules:
     - Do NOT use square brackets [] for identifiers or aliases.
     - ❌ Never create CTE Query for the SQL generation.
+    - DO NOT change the field names or table names.
     - Do NOT rewrite alias names unless needed for correctness.
 
     Return exactly one response:

@@ -159,6 +159,12 @@ class OrchestratorAgent(BaseAgent):
                     state["status"] = "error"
                     return state
                 sttm_path = state.get("sttm_path")
+                if not sttm_path:
+                    raise ValueError("STTM input path missing")
+
+                # ✅ STORE ORIGINAL STTM PATH
+                state["initial_sttm_path"] = sttm_path
+                
                 # Generate STTM rows
                 df_raw = pd.read_csv(sttm_path, header=None)
                 raw_source_table = str(df_raw.iloc[1, 0]).strip()
@@ -179,7 +185,7 @@ class OrchestratorAgent(BaseAgent):
                     "target_header_name": target_table
                 }
             )
-
+                print("GENERATED STTM ROWS:", sttm_rows)
                 state["sttm_rows"] = sttm_rows
 
                 # ✅ per-sheet Excel output

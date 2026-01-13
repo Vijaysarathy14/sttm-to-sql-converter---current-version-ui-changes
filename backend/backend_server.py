@@ -309,6 +309,7 @@ def upload_abap():
 #     except Exception as e:
 #         return jsonify({"error": str(e)}), 500
     
+
 @app.route("/update-transformations", methods=["POST", "OPTIONS"])
 def update_transformations():
     if request.method == "OPTIONS":
@@ -349,12 +350,21 @@ def update_transformations():
         result = consolidator.process(consolidation_input)
         if result["success"]:
             new_sql = result["consolidated_sql"]
-            
+            column_transformations = result.get("column_transformations", [])
+            if not column_transformations:
+                raise ValueError("No column_transformations returned from consolidator")
             if session.result:
                 # 1. Access the original state to get the CLEAN names used in the first run
                 res_data = session.result.get("json_content", {})
+                print("🔥 DEBUG: res_data keys =", res_data)
                 orch_state = res_data.get("orchestrator_state", {})
-                
+                print("🔥 DEBUG: orch_state =", orch_state)
+                initial_sttm_path = res_data.get("input_file")
+
+                if isinstance(initial_sttm_path, list):
+                    initial_sttm_path = initial_sttm_path[0] if initial_sttm_path else None
+
+                print("🔥 DEBUG: normalized initial_sttm_path =", initial_sttm_path)
                 # 2. Derive headers dynamically from the previous successful run
                 # This ensures [Source -> Target] stays consistent without UUIDs
                 target_header = orch_state.get("target_table", "TARGET_TABLE")
@@ -368,13 +378,15 @@ def update_transformations():
 
                 # 3. Call the agent with the Dynamic Headers
                 from src.agents.sttm_agent_v1 import STTMGeneratingAgentFull
-                sttm_agent = STTMGeneratingAgentFull(initial_mapping_path=None)
+                sttm_agent = STTMGeneratingAgentFull(
+    initial_mapping_path=initial_sttm_path
+)
                 
-                new_sttm_rows = sttm_agent.generate_from_sql(
-                    new_sql,
+                new_sttm_rows = sttm_agent.generate_from_column_transformations(
+                    column_transformations=column_transformations,
                     header_metadata={
-                        "source_header_name": source_header, 
-                        "target_header_name": target_header 
+                        "source_header_name": source_header,
+                        "target_header_name": target_header
                     }
                 )
 
@@ -447,6 +459,8 @@ def update_transformations():
     except Exception as e:
         print(f" Error in update_transformations: {str(e)}")
         return jsonify({"error": str(e)}), 500    
+
+        
 @app.route("/download_excel/<session_id>/<sheet_name>", methods=["GET"])
 def download_excel(session_id, sheet_name):
     """
