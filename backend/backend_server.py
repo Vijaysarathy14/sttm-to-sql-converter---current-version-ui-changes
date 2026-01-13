@@ -39,17 +39,17 @@ from src.utils.temp_directory_manager import (
 )
 
 app = Flask(__name__)
-CORS(
-    app,
-    resources={r"/*": {"origins": "*"}},   # APPLY CORS TO ALL ROUTES
-    supports_credentials=True,
-    methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization"]
-)
-# CORS(app, origins=[
-#     'https://llm-frontend-app-d9addfd6cvhqfsfw.canadaeast-01.azurewebsites.net'
-# ], methods=['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-#    allow_headers=['Content-Type', 'Authorization'])
+# CORS(
+#     app,
+#     resources={r"/*": {"origins": "*"}},   # APPLY CORS TO ALL ROUTES
+#     supports_credentials=True,
+#     methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+#     allow_headers=["Content-Type", "Authorization"]
+# )
+CORS(app, origins=[
+    'https://sttm-to-sql-frontendapp-eyfceuezfedjh5ev.eastus2-01.azurewebsites.net'
+], methods=['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+   allow_headers=['Content-Type', 'Authorization'])
 
 
 # Configuration
