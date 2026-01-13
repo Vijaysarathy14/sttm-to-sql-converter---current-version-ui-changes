@@ -159,6 +159,12 @@ class OrchestratorAgent(BaseAgent):
                     state["status"] = "error"
                     return state
                 sttm_path = state.get("sttm_path")
+                if not sttm_path:
+                    raise ValueError("STTM input path missing")
+
+                # ✅ STORE ORIGINAL STTM PATH
+                state["initial_sttm_path"] = sttm_path
+                
                 # Generate STTM rows
                 df_raw = pd.read_csv(sttm_path, header=None)
                 raw_source_table = str(df_raw.iloc[1, 0]).strip()
@@ -179,7 +185,7 @@ class OrchestratorAgent(BaseAgent):
                     "target_header_name": target_table
                 }
             )
-
+                print("GENERATED STTM ROWS:", sttm_rows)
                 state["sttm_rows"] = sttm_rows
 
                 # ✅ per-sheet Excel output
@@ -398,16 +404,40 @@ class OrchestratorAgent(BaseAgent):
             sttm_name = os.path.basename(sttm_path)
             sheet_name = input_data.get("sheet_name", sttm_name)
 
-
             self.log_info(f"📄 Processing STTM file: {sttm_name}")
             self.log_info(f"📂 Full STTM path: {sttm_path}")
-            initial_state = {
-                "sttm_path": sttm_path,
-                "sheet_name": sheet_name,   # ✅ ADD THIS
-                "sql_snippets": [],
-                "errors": [],
-                "status": "initialized"
-            }
+            manual_snippets = input_data.get("manual_snippets")
+        
+            if manual_snippets:
+                self.log_info(f"🔄 Manual snippets provided for {sheet_name}. Skipping to consolidation.")
+                
+                # We bypass the 'parse' and 'process' nodes by providing the state directly
+                initial_state = {
+                    "sttm_path": sttm_path,
+                    "sheet_name": sheet_name,
+                    "sql_snippets": manual_snippets, # Use the edits from the UI
+                    "status": "mappings_processed",  # Force the state to skip earlier nodes
+                    "errors": []
+                }
+                
+                # Invoke the graph starting from the consolidation node
+                final_state = self.workflow.invoke(initial_state)
+            else:
+                # Standard flow for fresh uploads
+                initial_state = {
+                    "sttm_path": sttm_path,
+                    "sheet_name": sheet_name,
+                    "sql_snippets": [],
+                    "errors": [],
+                    "status": "initialized"
+                }
+            # initial_state = {
+            #     "sttm_path": sttm_path,
+            #     "sheet_name": sheet_name,   # ✅ ADD THIS
+            #     "sql_snippets": [],
+            #     "errors": [],
+            #     "status": "initialized"
+            # }
 
             self.log_info("🧠 Invoking LangGraph workflow")
             final_state = self.workflow.invoke(initial_state)
@@ -434,7 +464,6 @@ class OrchestratorAgent(BaseAgent):
                     "sql_snippets": final_state.get("sql_snippets", []),
                     "sttm_rows": final_state.get("sttm_rows", []),
                     "consolidated_sql": final_state.get("consolidated_sql"),
-                    "column_transformations": final_state.get("column_transformations", []),
                     "excel_outputs": final_state.get("excel_outputs", {}),
                     "errors": final_state.get("errors", []),
                     "status": final_state.get("status"),
@@ -454,7 +483,6 @@ class OrchestratorAgent(BaseAgent):
                     "success": True,
                     "file": sttm_name,
                     "consolidated_sql": final_state.get("consolidated_sql"),
-                    "column_transformations": final_state.get("column_transformations", []),
                     "sql_snippets_count": len(final_state.get("sql_snippets", [])),
                     "sttm_rows": final_state.get("sttm_rows", [])
                 }

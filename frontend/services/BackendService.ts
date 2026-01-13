@@ -1,7 +1,7 @@
 import { ABAPFile, STTMFile, SqlGenerationResult } from '../types';
 
-// const BACKEND_URL = 'http://127.0.0.1:5715';
-const BACKEND_URL = "https://sttm-to-sql-backendapp-b0e3gtgwg5h4euad.eastus2-01.azurewebsites.net";
+const BACKEND_URL = 'http://127.0.0.1:5715';
+//const BACKEND_URL = "https://llm-backend-app-cqfybqc9a0a7cmat.canadaeast-01.azurewebsites.net";
 
 
 
@@ -182,6 +182,28 @@ class BackendService {
     return JSON.parse(safeText);
   }
 
+  async updateTransformations(
+    sessionId: string, 
+    sheetName: string, 
+    transformations: ColumnTransformation[]
+  ): Promise<{ success: boolean; consolidated_sql: string }> {
+    const res = await fetch(`${BACKEND_URL}/update-transformations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id: sessionId,
+        sheet_name: sheetName,
+        transformations: transformations
+      })
+    });
+
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.error || 'Failed to update transformations');
+    }
+
+    return res.json();
+  }
   /* ---------- Downloads ---------- */
 
   async downloadSql(sessionId: string): Promise<Blob> {
@@ -261,7 +283,7 @@ export default backendService;
 export const generateSql = async (
   sttmFile: STTMFile,
   abapFiles: ABAPFile[]
-): Promise<SqlGenerationResult> => {
+): Promise<SqlGenerationResult & { sessionId: string }> => {
 
   const sessionId = await backendService.startSession();
 
@@ -293,9 +315,10 @@ export const generateSql = async (
 
     if (status.status === 'completed') {
       const result = await backendService.getResult(sessionId);
-      await backendService.cleanupSession(sessionId);
+     // await backendService.cleanupSession(sessionId);
 
       return {
+        sessionId: sessionId,
         finalSql: result.sql_content,
         columnExpressions: result.column_transformations.map(ct => ({
           columnName: ct.columnName,

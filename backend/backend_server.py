@@ -39,17 +39,17 @@ from src.utils.temp_directory_manager import (
 )
 
 app = Flask(__name__)
-# CORS(
-#     app,
-#     resources={r"/*": {"origins": "*"}},   # APPLY CORS TO ALL ROUTES
-#     supports_credentials=True,
-#     methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-#     allow_headers=["Content-Type", "Authorization"]
-# )
-CORS(app, origins=[
-    'https://sttm-to-sql-frontendapp-eyfceuezfedjh5ev.eastus2-01.azurewebsites.net'
-], methods=['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-   allow_headers=['Content-Type', 'Authorization'])
+CORS(
+    app,
+    resources={r"/*": {"origins": "*"}},   # APPLY CORS TO ALL ROUTES
+    supports_credentials=True,
+    methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"]
+)
+# CORS(app, origins=[
+#     'https://llm-frontend-app-d9addfd6cvhqfsfw.canadaeast-01.azurewebsites.net'
+# ], methods=['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+#    allow_headers=['Content-Type', 'Authorization'])
 
 
 # Configuration
@@ -247,6 +247,220 @@ def upload_abap():
         session.add_log(f"Error uploading ABAP files: {str(e)}", "ERROR")
         return jsonify({"error": f"Failed to upload files: {str(e)}"}), 500
 
+# @app.route("/update-transformations", methods=["POST", "OPTIONS"])
+# def update_transformations():
+#     # --- HANDLE CORS PREFLIGHT ---
+#     if request.method == "OPTIONS":
+#         return jsonify({"status": "ok"}), 200
+#     data = request.get_json()
+#     session_id = data.get("session_id")
+#     sheet_name = data.get("sheet_name")
+#     updated_ui_snippets = data.get("transformations")
+
+#     if session_id not in active_sessions:
+#         return jsonify({"error": "Session not found"}), 404
+
+#     session = active_sessions[session_id]
+    
+#     try:
+#         # 1. Map UI objects back to the format the SQLConsolidator expects
+#         from src.core.models import MappingType
+#         formatted_snippets = []
+#         for ts in updated_ui_snippets:
+#             formatted_snippets.append({
+#                 "column_name": ts.get("columnName"),
+#                 "sql_expression": ts.get("expression"),
+#                 "mapping_type": ts.get("mappingType"),
+#                 "dependencies": ts.get("dependencies", []),
+#                 "source_table": ts.get("sourceName", "SOURCE_TABLE")
+#             })
+
+#         # 2. Instantiate the Consolidator directly
+#         from src.agents.sql_consolidator_agent_v2 import SQLConsolidatorAgentV2
+#         consolidator = SQLConsolidatorAgentV2()
+        
+#         # 3. Re-run consolidation
+#         consolidation_input = {
+#             "sql_snippets": formatted_snippets,
+#             "source_tables": [formatted_snippets[0].get("source_table")] if formatted_snippets else ["SOURCE_TABLE"],
+#             "target_table": "TARGET_TABLE"
+#         }
+        
+#         result = consolidator.process(consolidation_input)
+        
+#         if result["success"]:
+#             new_sql = result["consolidated_sql"]
+            
+#             # 4. Update the session state so subsequent downloads/views are correct
+#             # We update the specific sheet's result inside the orchestrator state
+#             if "orchestrator_state" in session.result["json_content"]:
+#                 results = session.result["json_content"]["orchestrator_state"]["results"]
+#                 if sheet_name in results:
+#                     results[sheet_name]["consolidated_sql"] = new_sql
+#                     results[sheet_name]["sql_snippets"] = formatted_snippets
+
+#             return jsonify({
+#                 "success": True,
+#                 "consolidated_sql": new_sql
+#             })
+#         else:
+#             return jsonify({"success": False, "error": result.get("error")}), 500
+
+#     except Exception as e:
+#         return jsonify({"error": str(e)}), 500
+    
+
+@app.route("/update-transformations", methods=["POST", "OPTIONS"])
+def update_transformations():
+    if request.method == "OPTIONS":
+        return jsonify({"status": "ok"}), 200
+
+    data = request.get_json()
+    session_id = data.get("session_id")
+    sheet_name = data.get("sheet_name")
+    ui_transformations = data.get("transformations", [])
+
+    if session_id not in active_sessions:
+        return jsonify({"error": f"Session {session_id} not found. Memory might have been cleared."}), 404
+
+    session = active_sessions[session_id]
+
+    try:
+        # 1. Format snippets for the Agent
+        formatted_snippets = []
+        for item in ui_transformations:
+            formatted_snippets.append({
+                "column_name": item.get("columnName"),
+                "sql_expression": item.get("expression"),
+                "mapping_type": item.get("mappingType"),
+                "dependencies": item.get("dependencies", []),
+                "source_table": item.get("sourceName")
+            })
+
+        # 2. Run Consolidation
+        from src.agents.sql_consolidator_agent_v2 import SQLConsolidatorAgentV2
+        consolidator = SQLConsolidatorAgentV2()
+        
+        consolidation_input = {
+            "sql_snippets": formatted_snippets,
+            "source_tables": [formatted_snippets[0].get("source_table")] if formatted_snippets else ["SOURCE_TABLE"],
+            "target_table": "TARGET_TABLE"
+        }
+
+        result = consolidator.process(consolidation_input)
+        if result["success"]:
+            new_sql = result["consolidated_sql"]
+            column_transformations = result.get("column_transformations", [])
+            if not column_transformations:
+                raise ValueError("No column_transformations returned from consolidator")
+            if session.result:
+                # 1. Access the original state to get the CLEAN names used in the first run
+                res_data = session.result.get("json_content", {})
+                print("🔥 DEBUG: res_data keys =", res_data)
+                orch_state = res_data.get("orchestrator_state", {})
+                print("🔥 DEBUG: orch_state =", orch_state)
+                initial_sttm_path = res_data.get("input_file")
+
+                if isinstance(initial_sttm_path, list):
+                    initial_sttm_path = initial_sttm_path[0] if initial_sttm_path else None
+
+                print("🔥 DEBUG: normalized initial_sttm_path =", initial_sttm_path)
+                # 2. Derive headers dynamically from the previous successful run
+                # This ensures [Source -> Target] stays consistent without UUIDs
+                target_header = orch_state.get("target_table", "TARGET_TABLE")
+                
+                # We use the sheet_name from the UI but clean it slightly 
+                # or pull the 'source_table' from the first mapping row
+                source_header = sheet_name.replace(".csv", "")
+                if "_" in source_header and "-" in source_header.split("_")[0]:
+                    # This removes the UUID '722f8a16...' part if it exists
+                    source_header = "_".join(source_header.split("_")[1:])
+
+                # 3. Call the agent with the Dynamic Headers
+                from src.agents.sttm_agent_v1 import STTMGeneratingAgentFull
+                sttm_agent = STTMGeneratingAgentFull(
+    initial_mapping_path=initial_sttm_path
+)
+                
+                new_sttm_rows = sttm_agent.generate_from_column_transformations(
+                    column_transformations=column_transformations,
+                    header_metadata={
+                        "source_header_name": source_header,
+                        "target_header_name": target_header
+                    }
+                )
+
+                # --- 4. OVERWRITE THE EXCEL FILE ON DISK ---
+                normalized_sheet = sheet_name.replace(".csv", "").strip()
+                orch_results = orch_state.get("results", {})
+                
+                found_path = None
+                for file_name, file_result in orch_results.items():
+                    excel_outputs = file_result.get("excel_outputs", {})
+                    if normalized_sheet in excel_outputs:
+                        found_path = excel_outputs[normalized_sheet]
+                        file_result["sttm_rows"] = new_sttm_rows
+                        file_result["consolidated_sql"] = new_sql
+                        break
+                
+                if found_path and os.path.exists(found_path):
+                    sttm_agent.write_excel_single(new_sttm_rows, found_path)
+                else:
+                    logging.warning(f"⚠️ Could not find Excel path for {normalized_sheet} to refresh")    
+        # if result["success"]:
+        #     new_sql = result["consolidated_sql"]
+            
+        #     # 3. CRITICAL: Update the session result object so it persists
+        #     if session.result:
+                
+        #         # Update the main SQL content for the viewer
+        #         session.result["sql_content"] = new_sql
+                
+        #         # Update the physical file on disk so "Download SQL" works
+        #         with open(session.result["sql_file"], "w") as f:
+        #             f.write(new_sql)
+        #         from src.agents.sttm_agent_v1 import STTMGeneratingAgentFull
+        #         sttm_agent = STTMGeneratingAgentFull(initial_mapping_path=None)
+                
+        #         new_sttm_rows = sttm_agent.generate_from_sql(
+        #             new_sql,
+        #             header_metadata={
+        #                 "source_header_name": sheet_name.replace(".csv", ""),
+        #                 "target_header_name": "0MAT_PLANT"
+        #             }
+        #         )
+
+        #         # 3. CRITICAL: Overwrite the correct Excel file
+        #         json_content = session.result.get("json_content", {})
+        #         orchestrator_results = json_content.get("orchestrator_state", {}).get("results", {})
+                
+        #         # Match the normalization used in download_excel
+        #         normalized_sheet = sheet_name.replace(".csv", "").strip()
+                
+        #         # Search for the excel_path across all orchestrator results
+        #         found_path = None
+        #         for file_name, file_result in orchestrator_results.items():
+        #             excel_outputs = file_result.get("excel_outputs", {})
+        #             if normalized_sheet in excel_outputs:
+        #                 found_path = excel_outputs[normalized_sheet]
+        #                 # Update the in-memory rows so UI JSON is also fresh
+        #                 file_result["sttm_rows"] = new_sttm_rows
+        #                 file_result["consolidated_sql"] = new_sql
+        #                 break
+                
+        #         if found_path and os.path.exists(found_path):
+        #             sttm_agent.write_excel_single(new_sttm_rows, found_path)
+        #             logging.info(f"✅ Successfully refreshed Excel file at {found_path}")
+        #         else:
+        #             logging.warning(f"⚠️ Could not find Excel path for {normalized_sheet} to refresh")
+
+            return jsonify({"success": True, "consolidated_sql": new_sql})
+
+    except Exception as e:
+        print(f" Error in update_transformations: {str(e)}")
+        return jsonify({"error": str(e)}), 500    
+
+        
 @app.route("/download_excel/<session_id>/<sheet_name>", methods=["GET"])
 def download_excel(session_id, sheet_name):
     """

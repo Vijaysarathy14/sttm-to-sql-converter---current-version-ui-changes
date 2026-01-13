@@ -716,6 +716,15 @@ const handleDownloadExcelWorkbook = async () => {
                                 isEditable={true}
                                 selectedSource={selectedSource}
                                 onSourceChange={setSelectedSource}
+                                sessionId={sessionId || ''} 
+                                    onSqlUpdate={(newSql) => {
+                                        // This ensures the CodeBlock and the state stay in sync
+                                        setGeneratedSql(newSql);
+                                        setSqlOutputs(prev => ({
+                                            ...prev,
+                                            [selectedSource]: newSql
+                                        }));
+                                    }}
                             />
                         </div>
 
