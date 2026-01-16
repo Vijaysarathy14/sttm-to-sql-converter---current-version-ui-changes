@@ -1,9 +1,9 @@
 
 export enum AppStep {
   UPLOAD_STTM = 1,
-  UPLOAD_ABAP = 2,
-  PROCESSING = 3,
-  VIEW_SQL = 4,
+//  UPLOAD_ABAP = 2,
+  PROCESSING = 2,
+  VIEW_SQL = 3,
 }
 
 export interface STTMFile {
