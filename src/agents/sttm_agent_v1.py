@@ -163,34 +163,34 @@ class STTMGeneratingAgentFull:
         # ---------- FIND HEADER ROW ----------
         header_index = None
         for idx, val in enumerate(df_raw[0].astype(str)):
-            if val.strip().isdigit():
-                header_index = idx - 1
+            if val.strip().lower() == "source":
+                header_index = idx
                 break
 
         if header_index is None:
-            raise ValueError("❌ Could not detect STTM header row dynamically")
-
-        # self.logger.info(f"🧭 Detected STTM header row at index: {header_index}")
+            raise ValueError("❌ Could not detect STTM header row")
 
         # ---------- READ WITH HEADER ----------
         df = pd.read_csv(path, skiprows=header_index)
         df.columns = [c.strip().lower() for c in df.columns]
 
-        # self.logger.info(f"INSIDE LOAD INITIAL MAPPING {df.columns.tolist()}")
-
         # ---------- REQUIRED COLUMNS ----------
         required_cols = [
-            "field name",
+            "source",
+            "infoobject",
             "description",
-            "key",
             "data type",
             "length",
+            "key",
             "rule type",
+            "target",
+            "infoobject.1",
             "description.1",
-            "key.1",
             "data type.1",
             "length.1",
-            "rule context"
+            "key.1",
+            "aggregation behaviour",
+            "rule context",
         ]
 
         for col in required_cols:
@@ -201,30 +201,30 @@ class STTMGeneratingAgentFull:
         mapping = {}
 
         for _, row in df.iterrows():
-            field_name = str(row["field name"]).strip().upper()
+            # 🔑 SOURCE FIELD = Source InfoObject
+            source_infoobject = str(row["infoobject"]).strip().upper()
 
-            if not field_name or field_name == "NAN":
+            if not source_infoobject or source_infoobject == "NAN":
                 continue
 
-            mapping[field_name] = {
-                # SOURCE
+            mapping[source_infoobject] = {
+                # -------- SOURCE --------
                 "source_field_description": row["description"],
                 "source_key_flag": row["key"],
                 "source_field_data_type": row["data type"],
                 "source_field_length": row["length"],
 
-                # TARGET
+                # -------- TARGET --------
                 "target_column_description": row["description.1"],
                 "target_infoobject_key_flag": row["key.1"],
                 "target_infoobject_data_type": row["data type.1"],
                 "target_infoobject_length": row["length.1"],
 
-                # RULE
+                # -------- RULE --------
                 "rule_type": row["rule type"],
-                "rule_context": row["rule context"]
+                "rule_context": row["rule context"],
             }
 
-        # self.logger.info(f"✅ Initial STTM mapping loaded successfully: {len(mapping)} rows")
         return mapping
 
 

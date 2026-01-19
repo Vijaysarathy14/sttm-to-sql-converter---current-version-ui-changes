@@ -260,15 +260,13 @@ class OrchestratorAgent(BaseAgent):
             # ---------- HEADER DETECTION (SAFE) ----------
             header_index = None
             for idx, val in enumerate(df_raw[0].astype(str)):
-                if val.strip().isdigit():
-                    header_index = idx - 1
+                print(idx, val, "--------------------")
+                if val.strip().lower() == "source":
+                    header_index = idx
                     break
-
             if header_index is None:
-                raise ValueError("❌ Could not detect header row dynamically")
-
+                raise ValueError("❌ Could not detect STTM header row (Source not found)")
             self.logger.info(f"🧭 Detected header index: {header_index}")
-
             # ---------- FINAL DF ----------
             df = pd.read_csv(sttm_path, skiprows=header_index)
             df.rename(columns=lambda x: str(x).strip(), inplace=True)
@@ -277,16 +275,17 @@ class OrchestratorAgent(BaseAgent):
             self.logger.info(f"📑 Data preview:\n{df.head(10)}")
 
             df.rename(columns={
-                "Field name": "source_column",
-                "Target": "target_column",
+                "InfoObject": "source_infoobject",        # LEFT of Rule Type
+                "InfoObject.1": "target_infoobject",      # RIGHT of Rule Type
                 "Rule Type": "rule_type",
                 "Rule Context": "rule_context",
             }, inplace=True)
 
             df = df[
-            (df["source_column"].notna()) |
-            (df["rule_type"].astype(str).str.upper() == "NO_UPDATE")
-]
+                (df["source_infoobject"].notna()) |
+                (df["rule_type"].astype(str).str.upper() == "NO_UPDATE")
+            ]
+
             self.logger.info(f"📑 Rows after filtering null source_column: {len(df)}")
 
             # ---------- MAPPINGS ----------
@@ -312,13 +311,18 @@ class OrchestratorAgent(BaseAgent):
                 mapping = STTMMapping(
                     source_table=source_table,
                     target_table=target_table,
-                    source_column=row.get("source_column"),
-                    target_column=row.get("target_column"),
+
+                    # 🔥 InfoObject replaces Field Name & Target
+                    source_column=row.get("source_infoobject"),
+                    target_column=row.get("target_infoobject"),
+
                     mapping_type=mapping_type,
                     formula=row.get("rule_context") if mapping_type == MappingType.FORMULA else None,
                     abap_routine=row.get("rule_context") if mapping_type == MappingType.ROUTINE else None,
+
                     description=row.get("Description", "")
                 )
+
 
                 self.logger.info(f"✅ Created mapping: {mapping}")
                 mappings.append(mapping)
