@@ -24,6 +24,21 @@ print(os.environ["AZURE_STORAGE_CONNECTION_STRING"])
 UPLOAD_DIR = os.path.join(os.getcwd(), "uploaded_sttm")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
+
+IGNORED_SHEET_NAMES = {
+    "information",
+    "data flow",
+    "infoprovider structure",
+    "datasource structure",
+    "lookups",
+    "Informations",
+    "dataflow",
+    "infoprovider",
+    "info provider",
+    "datasource",
+    "data source",
+    "lookup",
+}
 def save_uploaded_file(file_obj, session_id: str) -> str:
     """
     Save uploaded file to a temporary session-specific directory
@@ -331,12 +346,29 @@ Examples:
         logger.info("[DEBUG] Calling orchestrator.process() ...")
         all_results = {}
 
+        # for sttm_file in sttm_file_path:
+        #     sheet_name = os.path.splitext(os.path.basename(sttm_file))[0]
+
+        #     input_data = {"sttm_path": sttm_file,"sheet_name": sheet_name }
+        #     sheet_result = orchestrator.process(input_data)
+
+        #     all_results[sheet_name] = sheet_result
         for sttm_file in sttm_file_path:
             sheet_name = os.path.splitext(os.path.basename(sttm_file))[0]
 
-            input_data = {"sttm_path": sttm_file,"sheet_name": sheet_name }
-            sheet_result = orchestrator.process(input_data)
+            #  Ignore non-transformation sheets
+            if sheet_name.strip().lower() in IGNORED_SHEET_NAMES:
+                logger.info(f"Skipping non-transformation sheet: {sheet_name}")
+                continue
 
+            logger.info(f" Processing transformation sheet: {sheet_name}")
+
+            input_data = {
+                "sttm_path": sttm_file,
+                "sheet_name": sheet_name
+            }
+
+            sheet_result = orchestrator.process(input_data)
             all_results[sheet_name] = sheet_result
             logger.info(f"[DEBUG] Orchestrator result for {sheet_name}: {sheet_result}")
             logger.info(f"[DEBUG] Orchestrator result keys: {list(sheet_result.keys())}")
