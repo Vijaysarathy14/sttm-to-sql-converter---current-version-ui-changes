@@ -74,6 +74,40 @@ class OrchestratorAgent(BaseAgent):
                 state["errors"] = state.get("errors", []) + [str(e)]
                 state["status"] = "error"
                 return state
+            
+        def process_start_routine_node(state: Dict[str, Any]) -> Dict[str, Any]:
+            try:
+                print("PROCESS START ROUTINE NODE STATE:", state["sttm_definition"])
+                sttm_def = state["sttm_definition"]
+                start_routine = sttm_def.start_routine
+
+                if not start_routine:
+                    self.log_info("ℹ️ No Start Routine found")
+                    state["start_sql"] = None
+                    return state
+
+                self.log_info("🚀 Processing Start Routine via ABAP transpiler")
+
+                result = self.abap_transpiler.process({
+                    "abap_routine": start_routine,
+                    "routine_type": "START",
+                    "source_tables": sttm_def.source_tables
+                })
+                print("START ROUTINE RESULT:", result)
+                if not result.get("success"):
+                    print("ERROR IN START ROUTINE RESULT:", result)
+                    raise ValueError(result.get("error"))
+
+                state["start_sql"] = result["start_routine_sql"]
+                print("START SQL GENERATED:", state["start_sql"])
+                self.log_info("✅ Start Routine converted successfully")
+
+                return state
+
+            except Exception as e:
+                state["errors"] = state.get("errors", []) + [f"Start routine failed: {str(e)}"]
+                state["status"] = "error"
+                return state
 
         def process_mappings_node(state: Dict[str, Any]) -> Dict[str, Any]:
             """Process all mappings through specialist agents."""
@@ -104,6 +138,7 @@ class OrchestratorAgent(BaseAgent):
         def consolidate_sql_node(state: Dict[str, Any]) -> Dict[str, Any]:
             """Consolidate all SQL snippets into final script."""
             try:
+                start_sql = state.get("start_sql")
                 sttm_definition = state.get("sttm_definition")
                 sql_snippets = state.get("sql_snippets", [])
 
@@ -121,6 +156,7 @@ class OrchestratorAgent(BaseAgent):
                     return state
 
                 consolidation_input = {
+                    "start_sql": start_sql,
                     "sql_snippets": [
                         {
                             "column_name": snippet.column_name,
@@ -224,8 +260,10 @@ class OrchestratorAgent(BaseAgent):
         workflow.add_node("generate_sttm", generate_sttm_node)
 
 
-        # Add edges
-        workflow.add_edge("parse_sttm", "process_mappings")
+        workflow.add_node("process_start_routine", process_start_routine_node)
+
+        workflow.add_edge("parse_sttm", "process_start_routine")
+        workflow.add_edge("process_start_routine", "process_mappings")
         workflow.add_edge("process_mappings", "consolidate_sql")
         workflow.add_edge("consolidate_sql", "generate_sttm")
 
@@ -241,6 +279,19 @@ class OrchestratorAgent(BaseAgent):
 
             # ---------- RAW READ ----------
             df_raw = pd.read_csv(sttm_path, header=None)
+            start_routine_abap = None
+
+            # Assuming:
+            # Row 0 → headers
+            # Row 1 → values
+            try:
+                start_routine_abap = str(df_raw.iloc[1, 2]).strip()  # column index of Start Routine
+                if start_routine_abap and start_routine_abap.lower() != "nan":
+                    self.logger.info("🧩 Start Routine detected")
+                else:
+                    start_routine_abap = None
+            except Exception:
+                start_routine_abap = None
             self.logger.info(f"📄 Raw DF shape: {df_raw.shape}")
             self.logger.info(f"📄 Raw DF preview:\n{df_raw.head(10)}")
 
@@ -332,7 +383,8 @@ class OrchestratorAgent(BaseAgent):
             return STTMDefinition(
                 source_tables=[source_table],
                 target_table=target_table,
-                mappings=mappings
+                mappings=mappings,
+                start_routine=start_routine_abap   # ✅ ADD THIS FIELD
             )
 
         except Exception as e:

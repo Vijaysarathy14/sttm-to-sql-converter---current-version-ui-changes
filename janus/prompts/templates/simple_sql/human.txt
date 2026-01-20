@@ -1,3 +1,20 @@
+START ROUTINE SQL GENERATION RULE (ABSOLUTE)
+
+If the ABAP code is a START ROUTINE:
+
+- DO NOT generate a final SELECT for target output
+- DO NOT apply COALESCE to source columns
+- DO NOT produce target-field expressions
+- DO NOT apply WHERE filters that reduce SOURCE_PACKAGE rows
+
+START ROUTINE SQL may ONLY:
+- Represent lookup preparation logic
+- Materialize helper / lookup datasets
+- Be consumed later by FIELD ROUTINE SQL
+
+If a START ROUTINE is provided, the SQL output MUST represent
+lookup preparation ONLY, not final row-level transformation.
+
 ADVANCED ABAP PATTERN HANDLING (FOR ALL COMPLEX SCENARIOS)
 =========================================================
 
@@ -73,11 +90,11 @@ DRIVING TABLE RULE (CRITICAL)
 - Lookup tables referenced in READ TABLE MUST NEVER be the base FROM table.
 - DO NOT generate self-joins or make lookup tables the query driver.
 
-❌ INVALID:
+INVALID:
 FROM lookup_table
 LEFT JOIN lookup_table
 
-✅ VALID:
+VALID:
 FROM SOURCE_FIELDS
 LEFT JOIN lookup_table_1
 LEFT JOIN lookup_table_2
@@ -134,8 +151,8 @@ WHERE CLAUSE SAFETY RULE (ABSOLUTE)
   - Lookup columns
   - Lookup nullability
 
-❌ WHERE lookup.col IS NOT NULL
-❌ WHERE lookup.key = source.key
+WHERE lookup.col IS NOT NULL
+WHERE lookup.key = source.key
 
 ────────────────────────────────────────────────────────
 COLUMN-TO-COLUMN COMPARISON RULE

@@ -30,6 +30,7 @@ class STTMDefinition:
     source_tables: List[str]
     target_table: str
     mappings: List[STTMMapping]
+    start_routine: Optional[str] = None
     metadata: Optional[Dict[str, Any]] = None
 
 @dataclass
