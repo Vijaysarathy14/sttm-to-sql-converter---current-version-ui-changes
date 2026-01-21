@@ -308,28 +308,41 @@ class OrchestratorAgent(BaseAgent):
             self.logger.info(f"✅ Parsed source_table: {source_table}")
             self.logger.info(f"✅ Parsed target_table: {target_table}")
 
-            # ---------- HEADER DETECTION (SAFE) ----------
+                        # ---------- HEADER DETECTION (SAFE) ----------
             header_index = None
             for idx, val in enumerate(df_raw[0].astype(str)):
-                print(idx, val, "--------------------")
                 if val.strip().lower() == "source":
                     header_index = idx
                     break
+
             if header_index is None:
                 raise ValueError("❌ Could not detect STTM header row (Source not found)")
+
             self.logger.info(f"🧭 Detected header index: {header_index}")
+
             # ---------- FINAL DF ----------
-            df = pd.read_csv(sttm_path, skiprows=header_index)
+            df = pd.read_csv(
+                sttm_path,
+                skiprows=header_index,
+                header=0
+            )
+
             df.rename(columns=lambda x: str(x).strip(), inplace=True)
 
+            # Remove empty rows if any
+            df = df.dropna(how="all").reset_index(drop=True)
+
             self.logger.info(f"📑 Columns after rename: {df.columns.tolist()}")
-            self.logger.info(f"📑 Data preview:\n{df.head(10)}")
+            self.logger.info(f"📑 Data preview:\n{df.head(5)}")
+
+            # self.logger.info(f"📑 Columns after rename: {df.columns.tolist()}")
+            # self.logger.info(f"📑 Data preview:\n{df.head(10)}")
 
             df.rename(columns={
                 "InfoObject": "source_infoobject",        # LEFT of Rule Type
                 "InfoObject.1": "target_infoobject",      # RIGHT of Rule Type
                 "Rule Type": "rule_type",
-                "Rule Context": "rule_context",
+                "Routine/Formula": "routine_formula",
             }, inplace=True)
 
             df = df[
@@ -368,8 +381,8 @@ class OrchestratorAgent(BaseAgent):
                     target_column=row.get("target_infoobject"),
 
                     mapping_type=mapping_type,
-                    formula=row.get("rule_context") if mapping_type == MappingType.FORMULA else None,
-                    abap_routine=row.get("rule_context") if mapping_type == MappingType.ROUTINE else None,
+                    formula=row.get("routine_formula") if mapping_type == MappingType.FORMULA else None,
+                    abap_routine=row.get("routine_formula") if mapping_type == MappingType.ROUTINE else None,
 
                     description=row.get("Description", "")
                 )

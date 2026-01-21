@@ -1,7 +1,7 @@
 """
 STTM Generating Agent - Option B (map SQL JOIN/subquery back to ROUTINE)
 - Input: consolidated SQL (single SELECT statement)
-- Optional: initial mapping CSV/TSV to enrich metadata (will be used to fill target_infoobject_name, rule_type fallback, rule context, etc.)
+- Optional: initial mapping CSV/TSV to enrich metadata (will be used to fill target_infoobject_name, rule_type fallback, routine/formula, etc.)
 - Output: list of STTM rows as JSON and optional CSV file.
 
 Requirements:
@@ -189,8 +189,8 @@ class STTMGeneratingAgentFull:
             "data type.1",
             "length.1",
             "key.1",
-            "aggregation behaviour",
-            "rule context",
+            "aggregation",
+            "routine/formula",
         ]
 
         for col in required_cols:
@@ -222,7 +222,7 @@ class STTMGeneratingAgentFull:
 
                 # -------- RULE --------
                 "rule_type": row["rule type"],
-                "rule_context": row["rule context"],
+                "rule_context": row["routine/formula"],
             }
 
         return mapping

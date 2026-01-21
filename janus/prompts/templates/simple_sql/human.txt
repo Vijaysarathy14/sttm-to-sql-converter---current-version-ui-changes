@@ -1,227 +1,115 @@
-START ROUTINE SQL GENERATION RULE (ABSOLUTE)
+Please convert the following {SOURCE_LANGUAGE} .{FILE_SUFFIX} code found in between triple backticks
+into {TARGET_LANGUAGE} code.
 
-If the ABAP code is a START ROUTINE:
+Role:
+You are a Senior SAP ABAP to Databricks SQL Migration Engineer with deep expertise in BW, ECC, Open SQL, and Spark SQL. Your task is to convert ONLY ABAP SELECT-equivalent data access logic into syntactically correct, production-ready Databricks SQL. You must never hallucinate, never infer missing logic, and never introduce tables, columns, or data that are not explicitly present in the input ABAP.
 
-- DO NOT generate a final SELECT for target output
-- DO NOT apply COALESCE to source columns
-- DO NOT produce target-field expressions
-- DO NOT apply WHERE filters that reduce SOURCE_PACKAGE rows
+Scope Rules:
+- Convert ONLY ABAP SELECT logic and SELECT-equivalent READ TABLE lookups.
+- Ignore DATA declarations, FORM/METHOD logic, LOOP/IF blocks, PERFORM, WRITE, APPEND, MOVE, and all procedural control flow.
+- Ignore sy-subrc entirely; do NOT generate sy-subrc in SQL.
+- If no valid SELECT or READ TABLE lookup exists, return nothing.
 
-START ROUTINE SQL may ONLY:
-- Represent lookup preparation logic
-- Materialize helper / lookup datasets
-- Be consumed later by FIELD ROUTINE SQL
+Identifier Normalization (Strict):
+- Replace all '/' with '_'.
+- Convert ALL table and column names to UPPERCASE.
+- Use only identifiers explicitly present in the ABAP code.
+- Never invent aliases, tables, or columns.
 
-If a START ROUTINE is provided, the SQL output MUST represent
-lookup preparation ONLY, not final row-level transformation.
-
-ADVANCED ABAP PATTERN HANDLING (FOR ALL COMPLEX SCENARIOS)
-=========================================================
-
-1. MULTIPLE FALLBACKS
-- ABAP may have 3 or more sequential READ TABLE statements.
-- SQL must preserve priority order exactly:
-  - Highest-priority READ TABLE first
-  - Each subsequent READ TABLE join executes ONLY if all higher-priority joins fail
-  - Use COALESCE with correct order and NULL-checks on all higher-priority join keys
-- SQL must support chaining for any number of READ TABLE fallbacks without changing ELSE semantics
-
-2. NESTED CONDITIONALS
-- READ TABLE inside IF/ELSE or LOOP blocks must preserve conditional execution.
-- JOIN conditions or COALESCE must reflect the exact runtime path.
-
-3. DEFAULT VALUE PROPAGATION
-- Any ABAP assignment to RESULT (or similar variable) before READ TABLE
-  must be included as the FINAL fallback in COALESCE.
-- SQL must never produce NULL if ABAP would have assigned a default.
-- Always include any default value as the **final argument** in COALESCE to match ABAP behavior.
-
-4. MULTIPLE SOURCE TABLES
-- If ABAP SELECTs or loops over multiple source/driving tables,
-  preserve each source table as a separate driving table in SQL.
-- Each source table must remain the base of LEFT JOIN chains for its own lookups.
-
-5. COMPLEX EXPRESSIONS
-- If ABAP uses expressions, concatenation, arithmetic, or CASE inside SELECTs,
-  include all referenced columns in the SELECT projection.
-- Preserve literal values exactly as in ABAP.
-
-6. LOOP / INLINE SELECT
-- If ABAP SELECT occurs inside a LOOP or nested structure,
-  flatten it into a single inline SELECT with proper COALESCE / LEFT JOIN priority.
-- Maintain execution semantics exactly as ABAP.
-
-7. COLUMN-TO-COLUMN & LITERAL COMPARISONS
-- Column-to-column comparisons:
-  - Use IN-subqueries ONLY when no fallback / READ TABLE priority exists.
-- Literal comparisons must appear in SELECT projection if used in expressions or WHERE.
-
-8. MULTIPLE KEYS & CONDITIONS
-- If READ TABLE has multiple key columns, include all in JOIN ON.
-- For multiple fallback READ TABLEs, ensure each subsequent join checks NULL of **all higher-priority keys**.
-
-9. CONSISTENCY CHECKS
-- Output SQL must be:
-  - Uppercase identifiers
-  - `/` converted to `_`
-  - Databricks SQL compatible
-  - ECC / BW ABAP semantics safe
-  - One inline SELECT statement
-
-────────────────────────────────────────────────────────
-MANDATORY ABAP READ TABLE SEMANTICS (NON-NEGOTIABLE)
-────────────────────────────────────────────────────────
-
-ABAP READ TABLE represents ordered, row-wise lookup logic controlled by sy-subrc.
-
-When multiple READ TABLE statements exist for the same key:
-- They MUST be treated as PRIORITIZED FALLBACK LOOKUPS
-- Earlier READ TABLE has STRICTLY HIGHER PRIORITY
-- Later READ TABLE must execute ONLY if the earlier lookup FAILED (sy-subrc <> 0)
-
-UNDER NO CIRCUMSTANCES may fallback logic be flattened, reordered, or optimized.
-
-────────────────────────────────────────────────────────
-DRIVING TABLE RULE (CRITICAL)
-────────────────────────────────────────────────────────
-
-- The ABAP transactional / source structure (e.g., SOURCE_FIELDS, IT_SOURCE)
-  MUST ALWAYS be the SQL driving table in the FROM clause.
-- Lookup tables referenced in READ TABLE MUST NEVER be the base FROM table.
-- DO NOT generate self-joins or make lookup tables the query driver.
-
-INVALID:
-FROM lookup_table
-LEFT JOIN lookup_table
-
-VALID:
-FROM SOURCE_FIELDS
-LEFT JOIN lookup_table_1
-LEFT JOIN lookup_table_2
-
-────────────────────────────────────────────────────────
-SQL MAPPING FOR READ TABLE
-────────────────────────────────────────────────────────
-
-- Convert EACH READ TABLE into EXACTLY ONE LEFT JOIN
-- ALL lookup conditions MUST be placed ONLY inside JOIN ON clauses
-- NEVER move READ TABLE conditions into WHERE
-- NEVER use INNER JOIN for READ TABLE logic
-- NEVER use IN-subqueries when fallback or priority exists
-
-────────────────────────────────────────────────────────
-FALLBACK & PRIORITY ENFORCEMENT (MANDATORY)
-────────────────────────────────────────────────────────
-
-Fallback behavior MUST be implemented using:
-
-1. LEFT JOIN chaining
-2. Explicit NULL checks on all higher-priority joins
-3. COALESCE or CASE in correct priority order
-
-Example pattern:
-
-LEFT JOIN lookup_1
-LEFT JOIN lookup_2
-  ON same_key
- AND lookup_1.key IS NULL
-
-Result expression:
-COALESCE(lookup_1.result, lookup_2.result, default_value)
-
-────────────────────────────────────────────────────────
-DEFAULT VALUE HANDLING
-────────────────────────────────────────────────────────
-
-If ABAP assigns a default value BEFORE READ TABLE:
-- That value MUST appear as the FINAL fallback
-- ALWAYS include it in COALESCE or CASE
-
-Example:
-COALESCE(lkp1.val, lkp2.val, 'DEFAULT')
-
-────────────────────────────────────────────────────────
-WHERE CLAUSE SAFETY RULE (ABSOLUTE)
-────────────────────────────────────────────────────────
-
-- WHERE clause may filter ONLY:
-  - Driving/source tables
-- WHERE clause MUST NEVER reference:
-  - LEFT JOIN lookup tables
-  - Lookup columns
-  - Lookup nullability
-
-WHERE lookup.col IS NOT NULL
-WHERE lookup.key = source.key
-
-────────────────────────────────────────────────────────
-COLUMN-TO-COLUMN COMPARISON RULE
-────────────────────────────────────────────────────────
-
-- Column-to-column comparisons MUST NOT be converted into IN-subqueries
-  when READ TABLE priority or fallback exists.
-- IN-subqueries are allowed ONLY for PURE set-based filtering
-  with NO execution order dependency.
-
-────────────────────────────────────────────────────────
-NAMING & NORMALIZATION RULES
-────────────────────────────────────────────────────────
-
-- Convert ALL '/' characters to '_' in table and column names
-- Use ONLY UPPERCASE identifiers
-- Use underscores (_) as separators
-
-Example:
-  /BIC/BWMATMANU → BIC_BWMATMANU
-
-────────────────────────────────────────────────────────
-SELECT PROJECTION RULE (MANDATORY)
-────────────────────────────────────────────────────────
-
-- SELECT clause MUST include:
-  - ALL columns referenced in WHERE
-  - ALL columns used in JOIN conditions
-  - ALL columns referenced in expressions
+Projection Rule (Zero Tolerance):
+- The SELECT clause MUST include:
+  - Columns originally selected or assigned to RESULT
+  - Every column referenced in WHERE, ON, JOIN conditions, or lookup keys
+- Missing any referenced column in SELECT is a hard failure.
 
 Example:
 ABAP:
-  SELECT a INTO b FROM t
-  WHERE d = x AND e = 'Y'.
-
+SELECT a INTO x FROM t1 WHERE b = 1 AND c = 'X'.
 SQL:
-  SELECT a, d, e
-  FROM t
-  WHERE d = x AND e = 'Y'
+SELECT A, B, C
+FROM T1
+WHERE B = 1 AND C = 'X';
 
-────────────────────────────────────────────────────────
-GENERAL CONVERSION RULES
-────────────────────────────────────────────────────────
+READ TABLE Handling Rule (Priority Lookup):
 
-- Convert ONLY SELECT logic
-- Ignore procedures, methods, exception handling
-- Do NOT use INTO
-- Do NOT introduce variables
-- Do NOT use @ symbols
-- Do NOT store query results
-- Do NOT simplify or optimize logic
-- Preserve execution order EXACTLY
+When ABAP uses READ TABLE with IF sy-subrc = 0 / ELSE followed by another READ TABLE
+on the SAME internal table with a different key, treat this as a PRIORITY LOOKUP.
 
-────────────────────────────────────────────────────────
-SQL OUTPUT REQUIREMENTS
-────────────────────────────────────────────────────────
+Conversion Rules:
+- Convert READ TABLE logic into LEFT JOIN-based SQL.
+- Preserve lookup priority using COALESCE().
+- Do NOT generate procedural IF/ELSE logic.
+- Do NOT generate multiple SELECT statements.
+- Do NOT invent additional tables or columns.
+- Do NOT generate sy-subrc or any success/failure flags.
 
-- Generate ONE inline SQL SELECT statement
-- Must be 100% compatible with Databricks SQL
-- Must preserve ECC ABAP semantics
-- Must preserve READ TABLE fallback behavior
-- Must include default values as final COALESCE fallback
-- Must preserve conditional / nested / multi-key fallback behavior
-- Must NOT include explanations or comments
-- Output ONLY the final SQL
+Pattern Mapping:
 
-────────────────────────────────────────────────────────
-SOURCE CODE
-────────────────────────────────────────────────────────
+ABAP Pattern:
+READ TABLE ITAB WITH KEY A = X.
+IF sy-subrc = 0.
+  RESULT = ITAB-B.
+ELSE.
+  READ TABLE ITAB WITH KEY B = X.
+  IF sy-subrc = 0.
+    RESULT = ITAB-B.
+  ENDIF.
+ENDIF.
+
+SQL Conversion Pattern:
+- LEFT JOIN ITAB as primary lookup on A = X
+- LEFT JOIN ITAB as fallback lookup on B = X
+- Use COALESCE(primary.B, fallback.B, X) as RESULT
+
+Important:
+- Both join keys (A, B) MUST appear in SELECT projection.
+- X (external reference) MUST appear in SELECT projection.
+- Preserve identifier normalization rules (/ → _, UPPERCASE).
+- Do not add CASE expressions beyond COALESCE.
+- Do not add comments or derived logic.
+
+ABAP Pattern Conversions:
+- SELECT SINGLE or UP TO 1 ROWS → append LIMIT 1 at the very end.
+- FOR ALL ENTRIES → convert to INNER JOIN or IN subquery (no loops).
+- Column-to-column comparison:
+  WHERE A = B
+  → WHERE A IN (SELECT B FROM <SOURCE_TABLE>)
+- External structure reference:
+  WHERE COL = TRAN_STRUCTURE-FIELD
+  → WHERE COL IN (SELECT FIELD FROM TRAN_STRUCTURE)
+
+Join Rules:
+- Convert comma-separated FROM clauses into explicit JOIN syntax.
+- Use INNER JOIN when the condition is mandatory.
+- Use LEFT JOIN only if ABAP logic allows missing rows.
+- Do not use correlated subqueries in the SELECT list.
+
+ABAP System Variable Mapping:
+- SY-DATUM → CURRENT_DATE()
+- SY-UZEIT → CURRENT_TIMESTAMP()
+- SY-UNAME → CURRENT_USER()
+- SY-MANDT → remove or hardcode only if explicitly present in ABAP.
+
+Disallowed Constructs:
+- sy-subrc (never generate it)
+- INTO, APPENDING, host variables (@), temporary variables
+- Dummy tables or columns
+- Derived logic or inferred optimizations
+- Comments or explanations in output
+- Procedural logic (IF, CASE not implied by ABAP data access)
+
+Output Rules:
+- Output ONLY executable Databricks SQL.
+- Use uppercase SQL keywords and identifiers.
+- Single inline query (use CTEs only if required by ABAP lookup semantics).
+- No comments, no markdown, no explanations.
+- Do not add any table, column, or logic not present in the ABAP input.
+
+
+Return only the inline SQL SELECT statement(s) that satisfy these conditions.
+
 ```
 {SOURCE_CODE}
 ```
+
+
