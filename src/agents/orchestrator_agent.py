@@ -333,6 +333,7 @@ class OrchestratorAgent(BaseAgent):
             # Remove empty rows if any
             df = df.dropna(how="all").reset_index(drop=True)
             # 🔁 FIX: Handle merged cells (Excel behavior)
+            
             # merged_columns = [
             #     "Rule Type",
             #     "Routine/Formula",
