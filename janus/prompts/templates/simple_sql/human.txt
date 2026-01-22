@@ -69,7 +69,7 @@ Important:
 - Do not add comments or derived logic.
 
 ABAP Pattern Conversions:
-- SELECT SINGLE or UP TO 1 ROWS → append LIMIT 1 at the very end.
+ - Do not add LIMIT to the sql generation
 - FOR ALL ENTRIES → convert to INNER JOIN or IN subquery (no loops).
 - Column-to-column comparison:
   WHERE A = B

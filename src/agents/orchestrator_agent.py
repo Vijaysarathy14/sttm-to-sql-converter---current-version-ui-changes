@@ -202,7 +202,7 @@ class OrchestratorAgent(BaseAgent):
                 state["initial_sttm_path"] = sttm_path
                 
                 # Generate STTM rows
-                df_raw = pd.read_csv(sttm_path, header=None)
+                df_raw = pd.read_csv(sttm_path, header=None, keep_default_na=False)
                 raw_source_table = str(df_raw.iloc[1, 0]).strip()
                 raw_target_table = str(df_raw.iloc[1, 1]).strip()
 
@@ -324,13 +324,26 @@ class OrchestratorAgent(BaseAgent):
             df = pd.read_csv(
                 sttm_path,
                 skiprows=header_index,
-                header=0
+                header=0,
+                keep_default_na=False
             )
 
             df.rename(columns=lambda x: str(x).strip(), inplace=True)
 
             # Remove empty rows if any
             df = df.dropna(how="all").reset_index(drop=True)
+            # 🔁 FIX: Handle merged cells (Excel behavior)
+            # merged_columns = [
+            #     "Rule Type",
+            #     "Routine/Formula",
+            #     "Description",
+            #     "InfoObject",
+            #     "InfoObject.1"
+            # ]
+
+            # for col in merged_columns:
+            #     if col in df.columns:
+            #         df[col] = df[col].replace("", pd.NA).ffill()
 
             self.logger.info(f"📑 Columns after rename: {df.columns.tolist()}")
             self.logger.info(f"📑 Data preview:\n{df.head(5)}")
@@ -344,10 +357,21 @@ class OrchestratorAgent(BaseAgent):
                 "Rule Type": "rule_type",
                 "Routine/Formula": "routine_formula",
             }, inplace=True)
+            def _normalize_rule_type(val):
+                if val is None:
+                    return ""
+                return (
+                    str(val)
+                    .strip()
+                    .upper()
+                    .lstrip("[")
+                    .rstrip("]")
+                )
 
+            df["rule_type_normalized"] = df["rule_type"].apply(_normalize_rule_type)
             df = df[
                 (df["source_infoobject"].notna()) |
-                (df["rule_type"].astype(str).str.upper() == "NO_UPDATE")
+                (df["rule_type_normalized"] == "NO_UPDATE")
             ]
 
             self.logger.info(f"📑 Rows after filtering null source_column: {len(df)}")
@@ -358,7 +382,7 @@ class OrchestratorAgent(BaseAgent):
             for i, row in df.iterrows():
                 self.logger.info(f"➡️ Processing row {i}: {row.to_dict()}")
 
-                rule = str(row.get("rule_type", "DIRECT")).strip().upper()
+                rule = row.get("rule_type_normalized", "DIRECT") or "DIRECT"
                 self.log_info(f"ruless:{rule}")
 
                 mapping_type = {

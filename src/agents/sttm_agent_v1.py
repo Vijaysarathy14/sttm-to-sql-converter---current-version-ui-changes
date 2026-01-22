@@ -28,7 +28,6 @@ class STTMRow:
     target_infoobject_name: Optional[str] = None
     target_infoobject_column_name: Optional[str] = None
     target_column_description: Optional[str] = None
-    target_infoobject_key_flag: Optional[bool] = None
     target_infoobject_data_type: Optional[str] = None
     target_infoobject_length: Optional[int] = None
 
@@ -38,7 +37,6 @@ class STTMRow:
     source_object_name: Optional[str] = None
     source_field: Optional[str] = None
     source_field_description: Optional[str] = None
-    source_key_flag: Optional[bool] = None
     source_field_data_type: Optional[str] = None
     source_field_length: Optional[int] = None
 
@@ -114,7 +112,6 @@ class STTMGeneratingAgentFull:
                 target_infoobject_name=target_infoobject_name,
                 target_infoobject_column_name=col.get("target_column"),
                 target_column_description=None,
-                target_infoobject_key_flag=None,
                 target_infoobject_data_type=None,
                 target_infoobject_length=None,
 
@@ -126,7 +123,6 @@ class STTMGeneratingAgentFull:
                 source_object_name=source_table if source_field else None,
                 source_field=source_field,
                 source_field_description=None,
-                source_key_flag=None,
                 source_field_data_type=None,
                 source_field_length=None,
 
@@ -181,14 +177,12 @@ class STTMGeneratingAgentFull:
             "description",
             "data type",
             "length",
-            "key",
             "rule type",
             "target",
             "infoobject.1",
             "description.1",
             "data type.1",
             "length.1",
-            "key.1",
             "aggregation",
             "routine/formula",
         ]
@@ -210,13 +204,11 @@ class STTMGeneratingAgentFull:
             mapping[source_infoobject] = {
                 # -------- SOURCE --------
                 "source_field_description": row["description"],
-                "source_key_flag": row["key"],
                 "source_field_data_type": row["data type"],
                 "source_field_length": row["length"],
 
                 # -------- TARGET --------
                 "target_column_description": row["description.1"],
-                "target_infoobject_key_flag": row["key.1"],
                 "target_infoobject_data_type": row["data type.1"],
                 "target_infoobject_length": row["length.1"],
 
@@ -362,7 +354,6 @@ class STTMGeneratingAgentFull:
             target_infoobject_name=f"0{target_col.upper()}" if target_col else None,
             target_infoobject_column_name=target_col,
             target_column_description=None,
-            target_infoobject_key_flag=None,
             target_infoobject_data_type=None,
             target_infoobject_length=None,
             transformation_order=sno,
@@ -370,7 +361,6 @@ class STTMGeneratingAgentFull:
             source_object_name=source_obj,
             source_field=source_field,
             source_field_description=None,
-            source_key_flag=None,
             source_field_data_type=None,
             source_field_length=None,
             rule_type=rule_type,
@@ -470,11 +460,6 @@ class STTMGeneratingAgentFull:
             fallback.source_field_description
             or row["source_field_description"]
         )
-        fallback.source_key_flag = (
-            fallback.source_key_flag
-            if fallback.source_key_flag is not None
-            else self._to_bool(row["source_key_flag"])
-        )
         fallback.source_field_data_type = (
             fallback.source_field_data_type
             or row["source_field_data_type"]
@@ -489,11 +474,7 @@ class STTMGeneratingAgentFull:
             fallback.target_column_description
             or row["target_column_description"]
         )
-        fallback.target_infoobject_key_flag = (
-            fallback.target_infoobject_key_flag
-            if fallback.target_infoobject_key_flag is not None
-            else self._to_bool(row["target_infoobject_key_flag"])
-        )
+
         fallback.target_infoobject_data_type = (
             fallback.target_infoobject_data_type
             or row["target_infoobject_data_type"]
