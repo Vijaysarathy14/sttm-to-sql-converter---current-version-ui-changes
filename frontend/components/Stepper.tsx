@@ -13,7 +13,7 @@ interface StepperProps {
 export const Stepper: React.FC<StepperProps> = ({ currentStep, abapSkipped, onStepClick, disabled = false }) => {
     const steps = [
         { id: AppStep.UPLOAD_STTM, label: 'Upload STTM', icon: UploadCloudIcon },
-        { id: AppStep.UPLOAD_ABAP, label: 'Upload ABAP', icon: FileCodeIcon },
+      //  { id: AppStep.UPLOAD_ABAP, label: 'Upload ABAP', icon: FileCodeIcon },
         { id: AppStep.PROCESSING, label: 'Generate SQL', icon: CodeBracketIcon },
         { id: AppStep.VIEW_SQL, label: 'View Result', icon: ClipboardIcon },
     ];
@@ -22,7 +22,7 @@ export const Stepper: React.FC<StepperProps> = ({ currentStep, abapSkipped, onSt
         <div className="w-full max-w-5xl mx-auto px-4 py-4">
             <div className="flex items-start justify-center">
                 {steps.map((step, index) => {
-                    const isCompleted = currentStep > step.id || (step.id === AppStep.UPLOAD_ABAP && abapSkipped && currentStep > step.id);
+                    const isCompleted = currentStep > step.id //|| (step.id === AppStep.UPLOAD_ABAP && abapSkipped && currentStep > step.id);
                     const isActive = currentStep === step.id;
                     
                     // Map existing state to new UI variables

@@ -19,9 +19,9 @@ export const App: React.FC = () => {
 
     // File upload state
     const [sttmFile, setSttmFile] = useState<File | null>(null);
-    const [abapFiles, setAbapFiles] = useState<File[]>([]);
+   // const [abapFiles, setAbapFiles] = useState<File[]>([]);
     const [uploadedSttmName, setUploadedSttmName] = useState<string>('');
-    const [uploadedAbapNames, setUploadedAbapNames] = useState<string[]>([]);
+   // const [uploadedAbapNames, setUploadedAbapNames] = useState<string[]>([]);
 
     // Processing state
     const [logs, setLogs] = useState<LogEntry[]>([]);
@@ -86,7 +86,7 @@ export const App: React.FC = () => {
                         setIsProcessing(false);
                         setProcessingStatus('failed');
                         setError('Processing failed. Check the logs for details.');
-                        setCurrentStep(AppStep.UPLOAD_ABAP); // Allow user to retry
+//                         setCurrentStep(AppStep.UPLOAD_ABAP); // Allow user to retry
                     }
                 } catch (error) {
                     console.error('Error polling logs:', error);
@@ -292,11 +292,11 @@ useEffect(() => {
         }
     }, []);
 
-    const handleAbapUpload = useCallback((files: File[]) => {
-        setAbapFiles(files);
-        setUploadedAbapNames(files.map(f => f.name));
-    }, []);
-
+//     const handleAbapUpload = useCallback((files: File[]) => {
+//         setAbapFiles(files);
+//         setUploadedAbapNames(files.map(f => f.name));
+//     }, []);
+   
     const handleStartSession = async () => {
         console.log('🚀 handleStartSession called');
 
@@ -338,18 +338,20 @@ useEffect(() => {
 
             // Clear ABAP files state to prevent showing STTM file as ABAP file
             console.log('🧹 Clearing ABAP file state...');
-            setAbapFiles([]);
-            setUploadedAbapNames([]);
+//             setAbapFiles([]);
+//             setUploadedAbapNames([]);
 
             // Clear timeout since request succeeded
             console.log('⏰ Clearing timeout...');
             clearTimeout(timeoutId);
 
             // Always go to ABAP upload step to give user option to upload ABAP files
-            console.log('➡️ Moving to ABAP upload step');
+//            console.log('➡️ Moving to ABAP upload step');
             console.log('📊 Current step before change:', currentStep);
-            console.log('📊 Target step (AppStep.UPLOAD_ABAP):', AppStep.UPLOAD_ABAP);
-            setCurrentStep(AppStep.UPLOAD_ABAP);
+            console.log('➡️ Starting SQL generation directly');
+            await startProcessing(newSessionId);
+//             console.log('📊 Target step (AppStep.UPLOAD_ABAP):', AppStep.UPLOAD_ABAP);
+//             setCurrentStep(AppStep.UPLOAD_ABAP);
             console.log('📊 Current step after change:', currentStep);
             console.log('✅ handleStartSession completed successfully');
         } catch (error: any) {
@@ -364,29 +366,29 @@ useEffect(() => {
         }
     };
 
-    const handleUploadAbapAndProcess = async () => {
-        if (!sessionId) {
-            setError('No active session. Please start over.');
-            return;
-        }
+//     const handleUploadAbapAndProcess = async () => {
+//         if (!sessionId) {
+//             setError('No active session. Please start over.');
+//             return;
+//         }
 
-        setIsLoading(true);
-        setError(null);
+//         setIsLoading(true);
+//         setError(null);
 
-        try {
-            // Upload ABAP files if any
-            if (abapFiles.length > 0) {
-                await backendService.uploadAbapFiles(abapFiles, sessionId);
-            }
+//         try {
+//             // Upload ABAP files if any
+//             if (abapFiles.length > 0) {
+//                 await backendService.uploadAbapFiles(abapFiles, sessionId);
+//             }
 
-            // Start processing
-            await startProcessing(sessionId);
-        } catch (error: any) {
-            setError(error.message);
-        } finally {
-            setIsLoading(false);
-        }
-    };
+//             // Start processing
+//             await startProcessing(sessionId);
+//         } catch (error: any) {
+//             setError(error.message);
+//         } finally {
+//             setIsLoading(false);
+//         }
+//     };
 
     const startProcessing = async (sessionIdToUse: string) => {
         try {
@@ -509,9 +511,9 @@ const handleDownloadExcelWorkbook = async () => {
         setCurrentStep(AppStep.UPLOAD_STTM);
         setSessionId(null);
         setSttmFile(null);
-        setAbapFiles([]);
+       // setAbapFiles([]);
         setUploadedSttmName('');
-        setUploadedAbapNames([]);
+       //setUploadedAbapNames([]);
         setLogs([]);
         setIsProcessing(false);
         setProcessingStatus('initialized');
@@ -563,63 +565,63 @@ const handleDownloadExcelWorkbook = async () => {
                             disabled={!sttmFile || isLoading || !backendHealthy}
                             className="w-full mt-6 bg-orange-600 text-white font-bold py-3 px-4 rounded-lg hover:bg-orange-700 disabled:bg-slate-400 disabled:cursor-not-allowed transition-colors"
                         >
-                            {isLoading ? 'Starting...' : 'Analyze & Proceed'}
+                            {isLoading ? 'Starting...' : 'Generate SQL'}
                         </button>
                     </div>
                 );
-            case AppStep.UPLOAD_ABAP:
-                return (
-                    <div className="w-full max-w-lg mx-auto">
-                        <h2 className="text-xl font-semibold text-slate-800 mb-2 text-center">Upload ABAP Routines</h2>
-                        <p className="text-slate-600 mb-4 text-center">
-                            Upload any ABAP routine files (.abap or .txt) that are referenced in your STTM mapping.
-                        </p>
+//             case AppStep.UPLOAD_ABAP:
+//                 return (
+//                     <div className="w-full max-w-lg mx-auto">
+//                         <h2 className="text-xl font-semibold text-slate-800 mb-2 text-center">Upload ABAP Routines</h2>
+//                         <p className="text-slate-600 mb-4 text-center">
+//                             Upload any ABAP routine files (.abap or .txt) that are referenced in your STTM mapping.
+//                         </p>
 
-                        <div className="bg-blue-50 border-l-4 border-blue-500 text-blue-800 p-4 rounded-r-lg mb-6">
-                            <h4 className="font-bold">ABAP Files (Optional)</h4>
-                            <p className="text-sm mt-1">
-                                Upload ABAP files if your STTM contains routine-based transformations.
-                                You can skip this step if you only have direct mappings and formulas.
-                            </p>
-                        </div>
+//                         <div className="bg-blue-50 border-l-4 border-blue-500 text-blue-800 p-4 rounded-r-lg mb-6">
+//                             <h4 className="font-bold">ABAP Files (Optional)</h4>
+//                             <p className="text-sm mt-1">
+//                                 Upload ABAP files if your STTM contains routine-based transformations.
+//                                 You can skip this step if you only have direct mappings and formulas.
+//                             </p>
+//                         </div>
 
-                        <FileUpload
-                            onFilesUpload={handleAbapUpload}
-                            acceptedTypes=".abap,.txt"
-                            allowMultiple={true}
-                            title="ABAP Files (.abap, .txt)"
-                            description="You can select multiple files"
-                        />
+//                         <FileUpload
+//                             onFilesUpload={handleAbapUpload}
+//                             acceptedTypes=".abap,.txt"
+//                             allowMultiple={true}
+//                             title="ABAP Files (.abap, .txt)"
+//                             description="You can select multiple files"
+//                         />
 
-                        {uploadedAbapNames.length > 0 && (
-                            <div className="mt-4 p-3 bg-green-100 border border-green-400 text-green-700 rounded-lg">
-                                <p className="text-sm font-semibold">✅ {uploadedAbapNames.length} ABAP files ready:</p>
-                                <ul className="text-xs mt-1 list-disc list-inside">
-                                    {uploadedAbapNames.map((name, index) => (
-                                        <li key={index}>{name}</li>
-                                    ))}
-                                </ul>
-                            </div>
-                        )}
+//                         {uploadedAbapNames.length > 0 && (
+//                             <div className="mt-4 p-3 bg-green-100 border border-green-400 text-green-700 rounded-lg">
+//                                 <p className="text-sm font-semibold">✅ {uploadedAbapNames.length} ABAP files ready:</p>
+//                                 <ul className="text-xs mt-1 list-disc list-inside">
+//                                     {uploadedAbapNames.map((name, index) => (
+//                                         <li key={index}>{name}</li>
+//                                     ))}
+//                                 </ul>
+//                             </div>
+//                         )}
 
-                        <div className="flex space-x-3 mt-6">
-                            <button
-                                onClick={handleUploadAbapAndProcess}
-                                disabled={isLoading}
-                                className="flex-1 bg-orange-600 text-white font-bold py-3 px-4 rounded-lg hover:bg-orange-700 disabled:bg-slate-400 disabled:cursor-not-allowed transition-colors"
-                            >
-                                {isLoading ? 'Processing...' : 'Generate SQL'}
-                            </button>
-                            <button
-                                onClick={() => setCurrentStep(AppStep.UPLOAD_STTM)}
-                                disabled={isLoading}
-                                className="bg-slate-600 text-white font-bold py-3 px-4 rounded-lg hover:bg-slate-700 disabled:bg-slate-400 disabled:cursor-not-allowed transition-colors"
-                            >
-                                Back
-                            </button>
-                        </div>
-                    </div>
-                );
+//                         <div className="flex space-x-3 mt-6">
+//                             <button
+//                                 onClick={handleUploadAbapAndProcess}
+//                                 disabled={isLoading}
+//                                 className="flex-1 bg-orange-600 text-white font-bold py-3 px-4 rounded-lg hover:bg-orange-700 disabled:bg-slate-400 disabled:cursor-not-allowed transition-colors"
+//                             >
+//                                 {isLoading ? 'Processing...' : 'Generate SQL'}
+//                             </button>
+//                             <button
+//                                 onClick={() => setCurrentStep(AppStep.UPLOAD_STTM)}
+//                                 disabled={isLoading}
+//                                 className="bg-slate-600 text-white font-bold py-3 px-4 rounded-lg hover:bg-slate-700 disabled:bg-slate-400 disabled:cursor-not-allowed transition-colors"
+//                             >
+//                                 Back
+//                             </button>
+//                         </div>
+//                     </div>
+//                 );
             case AppStep.PROCESSING:
                 return (
                     <div className="w-full max-w-4xl mx-auto">
@@ -777,9 +779,7 @@ const handleDownloadExcelWorkbook = async () => {
 </div>
                                         {fullJsonResult?.orchestrator_state?.results?.sttm_definition?.mappings?.filter((m: any) => m.abap_routine).map((mapping: any, index: number) => (
                                             <div key={index}>⚙️ {mapping.abap_routine}</div>
-                                        )) || uploadedAbapNames.map((name: any, index: number) => (
-                                            <div key={index}>⚙️ {name}</div>
-                                        ))}
+                                        )) }
                                     </div>
                                 </div>
                                 <div>
@@ -787,7 +787,7 @@ const handleDownloadExcelWorkbook = async () => {
                                     <div className="mt-1">
                                         <div>📊 {columnTransformations.filter(t => t.mappingType === 'DIRECT').length} Direct</div>
                                         <div>📐 {columnTransformations.filter(t => t.mappingType === 'FORMULA').length} Formula</div>
-                                        <div>⚙️ {columnTransformations.filter(t => t.mappingType === 'ROUTINE').length} Routine</div>
+                                        <div>⚙️ {columnTransformations.filter(t => t.mappingType === 'ROUTINE').length}  routines processed</div>
                                     </div>
                                 </div>
                                 <div>
@@ -825,7 +825,7 @@ const handleDownloadExcelWorkbook = async () => {
                 <div className="w-full">
                     <Stepper 
                         currentStep={currentStep} 
-                        abapSkipped={abapFiles.length === 0 && currentStep > AppStep.UPLOAD_ABAP} 
+                    //    abapSkipped={abapFiles.length === 0 && currentStep > AppStep.UPLOAD_ABAP} 
                         onStepClick={setCurrentStep}
                         disabled={isLoading || isProcessing}
                     />

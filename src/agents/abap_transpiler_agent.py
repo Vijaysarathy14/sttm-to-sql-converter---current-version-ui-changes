@@ -149,13 +149,22 @@ class ABAPTranspilerAgent(BaseAgent):
                 "processing",
                 f"Processing ABAP routine for {input_data.get('target_column')}",
             )
-            logger.info(f"Processing ABAP routine for {input_data}")
-            abap_routine = input_data.get("abap_routine")
+            logger.info(f"Processing ABAP routine for {input_data}") #Pakka va iruku
+            abap_routine = input_data.get("abap_routine") #------------------
+            routine_type = input_data.get("routine_type", "FIELD")  # FIELD or START
             target_column = input_data.get("target_column")
-            if not abap_routine or not target_column:
+
+            if not abap_routine:
                 return {
                     "success": False,
-                    "error": "Missing required fields: abap_routine or target_column",
+                    "error": "Missing required field: abap_routine",
+                }
+
+            # FIELD routine still needs target_column
+            if routine_type != "START" and not target_column:
+                return {
+                    "success": False,
+                    "error": "Missing required field: target_column",
                 }
             self.log_info(f"ABAP routine: {abap_routine}")
             
@@ -163,21 +172,32 @@ class ABAPTranspilerAgent(BaseAgent):
             abap_code = self._read_abap_code(abap_routine)
 
             # Get source table information from input_data
-            source_table = input_data.get("source_table", "SOURCE_TABLE")
-
+            # source_table = input_data.get("source_table", "SOURCE_TABLE")
+            source_table = (
+                input_data.get("source_table")
+                or input_data.get("source_tables", [None])[0]
+                or "SOURCE_TABLE"
+            )
             # Use dual conversion approach: try both Janus and LLM, compare and validate
             sql_result = self._dual_conversion_with_validation(
                 abap_code, target_column, source_table
             )
-
+            print("SQL RESULT:", sql_result)
             if sql_result["success"]:
                 self.update_state("completed", results=sql_result)
+                if routine_type == "START":
+                    return {
+                        "success": True,
+                        "start_routine_sql": sql_result["sql_expression"],
+                        "dependencies": sql_result["dependencies"],
+                        "mapping_type": "START",
+                    }
                 return {
-                    "success": True,
-                    "sql_expression": sql_result["sql_expression"],
-                    "dependencies": sql_result["dependencies"],
-                    "mapping_type": "ROUTINE",
-                }
+                "success": True,
+                "sql_expression": sql_result["sql_expression"],
+                "dependencies": sql_result["dependencies"],
+                "mapping_type": "ROUTINE",
+            }
             else:
                 return sql_result
 

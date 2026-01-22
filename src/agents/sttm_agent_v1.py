@@ -1,7 +1,7 @@
 """
 STTM Generating Agent - Option B (map SQL JOIN/subquery back to ROUTINE)
 - Input: consolidated SQL (single SELECT statement)
-- Optional: initial mapping CSV/TSV to enrich metadata (will be used to fill target_infoobject_name, rule_type fallback, rule context, etc.)
+- Optional: initial mapping CSV/TSV to enrich metadata (will be used to fill target_infoobject_name, rule_type fallback, routine/formula, etc.)
 - Output: list of STTM rows as JSON and optional CSV file.
 
 Requirements:
@@ -28,7 +28,6 @@ class STTMRow:
     target_infoobject_name: Optional[str] = None
     target_infoobject_column_name: Optional[str] = None
     target_column_description: Optional[str] = None
-    target_infoobject_key_flag: Optional[bool] = None
     target_infoobject_data_type: Optional[str] = None
     target_infoobject_length: Optional[int] = None
 
@@ -38,7 +37,6 @@ class STTMRow:
     source_object_name: Optional[str] = None
     source_field: Optional[str] = None
     source_field_description: Optional[str] = None
-    source_key_flag: Optional[bool] = None
     source_field_data_type: Optional[str] = None
     source_field_length: Optional[int] = None
 
@@ -114,7 +112,6 @@ class STTMGeneratingAgentFull:
                 target_infoobject_name=target_infoobject_name,
                 target_infoobject_column_name=col.get("target_column"),
                 target_column_description=None,
-                target_infoobject_key_flag=None,
                 target_infoobject_data_type=None,
                 target_infoobject_length=None,
 
@@ -126,7 +123,6 @@ class STTMGeneratingAgentFull:
                 source_object_name=source_table if source_field else None,
                 source_field=source_field,
                 source_field_description=None,
-                source_key_flag=None,
                 source_field_data_type=None,
                 source_field_length=None,
 
@@ -163,34 +159,32 @@ class STTMGeneratingAgentFull:
         # ---------- FIND HEADER ROW ----------
         header_index = None
         for idx, val in enumerate(df_raw[0].astype(str)):
-            if val.strip().isdigit():
-                header_index = idx - 1
+            if val.strip().lower() == "source":
+                header_index = idx
                 break
 
         if header_index is None:
-            raise ValueError("❌ Could not detect STTM header row dynamically")
-
-        # self.logger.info(f"🧭 Detected STTM header row at index: {header_index}")
+            raise ValueError("❌ Could not detect STTM header row")
 
         # ---------- READ WITH HEADER ----------
         df = pd.read_csv(path, skiprows=header_index)
         df.columns = [c.strip().lower() for c in df.columns]
 
-        # self.logger.info(f"INSIDE LOAD INITIAL MAPPING {df.columns.tolist()}")
-
         # ---------- REQUIRED COLUMNS ----------
         required_cols = [
-            "field name",
+            "source",
+            "infoobject",
             "description",
-            "key",
             "data type",
             "length",
             "rule type",
+            "target",
+            "infoobject.1",
             "description.1",
-            "key.1",
             "data type.1",
             "length.1",
-            "rule context"
+            "aggregation",
+            "routine/formula",
         ]
 
         for col in required_cols:
@@ -201,30 +195,28 @@ class STTMGeneratingAgentFull:
         mapping = {}
 
         for _, row in df.iterrows():
-            field_name = str(row["field name"]).strip().upper()
+            # 🔑 SOURCE FIELD = Source InfoObject
+            source_infoobject = str(row["infoobject"]).strip().upper()
 
-            if not field_name or field_name == "NAN":
+            if not source_infoobject or source_infoobject == "NAN":
                 continue
 
-            mapping[field_name] = {
-                # SOURCE
+            mapping[source_infoobject] = {
+                # -------- SOURCE --------
                 "source_field_description": row["description"],
-                "source_key_flag": row["key"],
                 "source_field_data_type": row["data type"],
                 "source_field_length": row["length"],
 
-                # TARGET
+                # -------- TARGET --------
                 "target_column_description": row["description.1"],
-                "target_infoobject_key_flag": row["key.1"],
                 "target_infoobject_data_type": row["data type.1"],
                 "target_infoobject_length": row["length.1"],
 
-                # RULE
+                # -------- RULE --------
                 "rule_type": row["rule type"],
-                "rule_context": row["rule context"]
+                "rule_context": row["routine/formula"],
             }
 
-        # self.logger.info(f"✅ Initial STTM mapping loaded successfully: {len(mapping)} rows")
         return mapping
 
 
@@ -362,7 +354,6 @@ class STTMGeneratingAgentFull:
             target_infoobject_name=f"0{target_col.upper()}" if target_col else None,
             target_infoobject_column_name=target_col,
             target_column_description=None,
-            target_infoobject_key_flag=None,
             target_infoobject_data_type=None,
             target_infoobject_length=None,
             transformation_order=sno,
@@ -370,7 +361,6 @@ class STTMGeneratingAgentFull:
             source_object_name=source_obj,
             source_field=source_field,
             source_field_description=None,
-            source_key_flag=None,
             source_field_data_type=None,
             source_field_length=None,
             rule_type=rule_type,
@@ -470,11 +460,6 @@ class STTMGeneratingAgentFull:
             fallback.source_field_description
             or row["source_field_description"]
         )
-        fallback.source_key_flag = (
-            fallback.source_key_flag
-            if fallback.source_key_flag is not None
-            else self._to_bool(row["source_key_flag"])
-        )
         fallback.source_field_data_type = (
             fallback.source_field_data_type
             or row["source_field_data_type"]
@@ -489,11 +474,7 @@ class STTMGeneratingAgentFull:
             fallback.target_column_description
             or row["target_column_description"]
         )
-        fallback.target_infoobject_key_flag = (
-            fallback.target_infoobject_key_flag
-            if fallback.target_infoobject_key_flag is not None
-            else self._to_bool(row["target_infoobject_key_flag"])
-        )
+
         fallback.target_infoobject_data_type = (
             fallback.target_infoobject_data_type
             or row["target_infoobject_data_type"]

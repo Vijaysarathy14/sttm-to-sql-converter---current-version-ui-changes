@@ -74,6 +74,40 @@ class OrchestratorAgent(BaseAgent):
                 state["errors"] = state.get("errors", []) + [str(e)]
                 state["status"] = "error"
                 return state
+            
+        def process_start_routine_node(state: Dict[str, Any]) -> Dict[str, Any]:
+            try:
+                print("PROCESS START ROUTINE NODE STATE:", state["sttm_definition"])
+                sttm_def = state["sttm_definition"]
+                start_routine = sttm_def.start_routine
+
+                if not start_routine:
+                    self.log_info("ℹ️ No Start Routine found")
+                    state["start_sql"] = None
+                    return state
+
+                self.log_info("🚀 Processing Start Routine via ABAP transpiler")
+
+                result = self.abap_transpiler.process({
+                    "abap_routine": start_routine,
+                    "routine_type": "START",
+                    "source_tables": sttm_def.source_tables
+                })
+                print("START ROUTINE RESULT:", result)
+                if not result.get("success"):
+                    print("ERROR IN START ROUTINE RESULT:", result)
+                    raise ValueError(result.get("error"))
+
+                state["start_sql"] = result["start_routine_sql"]
+                print("START SQL GENERATED:", state["start_sql"])
+                self.log_info("✅ Start Routine converted successfully")
+
+                return state
+
+            except Exception as e:
+                state["errors"] = state.get("errors", []) + [f"Start routine failed: {str(e)}"]
+                state["status"] = "error"
+                return state
 
         def process_mappings_node(state: Dict[str, Any]) -> Dict[str, Any]:
             """Process all mappings through specialist agents."""
@@ -104,6 +138,7 @@ class OrchestratorAgent(BaseAgent):
         def consolidate_sql_node(state: Dict[str, Any]) -> Dict[str, Any]:
             """Consolidate all SQL snippets into final script."""
             try:
+                start_sql = state.get("start_sql")
                 sttm_definition = state.get("sttm_definition")
                 sql_snippets = state.get("sql_snippets", [])
 
@@ -121,6 +156,7 @@ class OrchestratorAgent(BaseAgent):
                     return state
 
                 consolidation_input = {
+                    "start_sql": start_sql,
                     "sql_snippets": [
                         {
                             "column_name": snippet.column_name,
@@ -166,7 +202,7 @@ class OrchestratorAgent(BaseAgent):
                 state["initial_sttm_path"] = sttm_path
                 
                 # Generate STTM rows
-                df_raw = pd.read_csv(sttm_path, header=None)
+                df_raw = pd.read_csv(sttm_path, header=None, keep_default_na=False)
                 raw_source_table = str(df_raw.iloc[1, 0]).strip()
                 raw_target_table = str(df_raw.iloc[1, 1]).strip()
 
@@ -224,8 +260,10 @@ class OrchestratorAgent(BaseAgent):
         workflow.add_node("generate_sttm", generate_sttm_node)
 
 
-        # Add edges
-        workflow.add_edge("parse_sttm", "process_mappings")
+        workflow.add_node("process_start_routine", process_start_routine_node)
+
+        workflow.add_edge("parse_sttm", "process_start_routine")
+        workflow.add_edge("process_start_routine", "process_mappings")
         workflow.add_edge("process_mappings", "consolidate_sql")
         workflow.add_edge("consolidate_sql", "generate_sttm")
 
@@ -241,6 +279,19 @@ class OrchestratorAgent(BaseAgent):
 
             # ---------- RAW READ ----------
             df_raw = pd.read_csv(sttm_path, header=None)
+            start_routine_abap = None
+
+            # Assuming:
+            # Row 0 → headers
+            # Row 1 → values
+            try:
+                start_routine_abap = str(df_raw.iloc[1, 2]).strip()  # column index of Start Routine
+                if start_routine_abap and start_routine_abap.lower() != "nan":
+                    self.logger.info("🧩 Start Routine detected")
+                else:
+                    start_routine_abap = None
+            except Exception:
+                start_routine_abap = None
             self.logger.info(f"📄 Raw DF shape: {df_raw.shape}")
             self.logger.info(f"📄 Raw DF preview:\n{df_raw.head(10)}")
 
@@ -257,36 +308,73 @@ class OrchestratorAgent(BaseAgent):
             self.logger.info(f"✅ Parsed source_table: {source_table}")
             self.logger.info(f"✅ Parsed target_table: {target_table}")
 
-            # ---------- HEADER DETECTION (SAFE) ----------
+                        # ---------- HEADER DETECTION (SAFE) ----------
             header_index = None
             for idx, val in enumerate(df_raw[0].astype(str)):
-                if val.strip().isdigit():
-                    header_index = idx - 1
+                if val.strip().lower() == "source":
+                    header_index = idx
                     break
 
             if header_index is None:
-                raise ValueError("❌ Could not detect header row dynamically")
+                raise ValueError("❌ Could not detect STTM header row (Source not found)")
 
             self.logger.info(f"🧭 Detected header index: {header_index}")
 
             # ---------- FINAL DF ----------
-            df = pd.read_csv(sttm_path, skiprows=header_index)
+            df = pd.read_csv(
+                sttm_path,
+                skiprows=header_index,
+                header=0,
+                keep_default_na=False
+            )
+
             df.rename(columns=lambda x: str(x).strip(), inplace=True)
 
+            # Remove empty rows if any
+            df = df.dropna(how="all").reset_index(drop=True)
+            # 🔁 FIX: Handle merged cells (Excel behavior)
+            
+            # merged_columns = [
+            #     "Rule Type",
+            #     "Routine/Formula",
+            #     "Description",
+            #     "InfoObject",
+            #     "InfoObject.1"
+            # ]
+
+            # for col in merged_columns:
+            #     if col in df.columns:
+            #         df[col] = df[col].replace("", pd.NA).ffill()
+
             self.logger.info(f"📑 Columns after rename: {df.columns.tolist()}")
-            self.logger.info(f"📑 Data preview:\n{df.head(10)}")
+            self.logger.info(f"📑 Data preview:\n{df.head(5)}")
+
+            # self.logger.info(f"📑 Columns after rename: {df.columns.tolist()}")
+            # self.logger.info(f"📑 Data preview:\n{df.head(10)}")
 
             df.rename(columns={
-                "Field name": "source_column",
-                "Target": "target_column",
+                "InfoObject": "source_infoobject",        # LEFT of Rule Type
+                "InfoObject.1": "target_infoobject",      # RIGHT of Rule Type
                 "Rule Type": "rule_type",
-                "Rule Context": "rule_context",
+                "Routine/Formula": "routine_formula",
             }, inplace=True)
+            def _normalize_rule_type(val):
+                if val is None:
+                    return ""
+                return (
+                    str(val)
+                    .strip()
+                    .upper()
+                    .lstrip("[")
+                    .rstrip("]")
+                )
 
+            df["rule_type_normalized"] = df["rule_type"].apply(_normalize_rule_type)
             df = df[
-            (df["source_column"].notna()) |
-            (df["rule_type"].astype(str).str.upper() == "NO_UPDATE")
-]
+                (df["source_infoobject"].notna()) |
+                (df["rule_type_normalized"] == "NO_UPDATE")
+            ]
+
             self.logger.info(f"📑 Rows after filtering null source_column: {len(df)}")
 
             # ---------- MAPPINGS ----------
@@ -295,7 +383,7 @@ class OrchestratorAgent(BaseAgent):
             for i, row in df.iterrows():
                 self.logger.info(f"➡️ Processing row {i}: {row.to_dict()}")
 
-                rule = str(row.get("rule_type", "DIRECT")).strip().upper()
+                rule = row.get("rule_type_normalized", "DIRECT") or "DIRECT"
                 self.log_info(f"ruless:{rule}")
 
                 mapping_type = {
@@ -312,13 +400,18 @@ class OrchestratorAgent(BaseAgent):
                 mapping = STTMMapping(
                     source_table=source_table,
                     target_table=target_table,
-                    source_column=row.get("source_column"),
-                    target_column=row.get("target_column"),
+
+                    # 🔥 InfoObject replaces Field Name & Target
+                    source_column=row.get("source_infoobject"),
+                    target_column=row.get("target_infoobject"),
+
                     mapping_type=mapping_type,
-                    formula=row.get("rule_context") if mapping_type == MappingType.FORMULA else None,
-                    abap_routine=row.get("rule_context") if mapping_type == MappingType.ROUTINE else None,
+                    formula=row.get("routine_formula") if mapping_type == MappingType.FORMULA else None,
+                    abap_routine=row.get("routine_formula") if mapping_type == MappingType.ROUTINE else None,
+
                     description=row.get("Description", "")
                 )
+
 
                 self.logger.info(f"✅ Created mapping: {mapping}")
                 mappings.append(mapping)
@@ -328,7 +421,8 @@ class OrchestratorAgent(BaseAgent):
             return STTMDefinition(
                 source_tables=[source_table],
                 target_table=target_table,
-                mappings=mappings
+                mappings=mappings,
+                start_routine=start_routine_abap   # ✅ ADD THIS FIELD
             )
 
         except Exception as e:
