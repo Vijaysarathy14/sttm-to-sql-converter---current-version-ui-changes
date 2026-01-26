@@ -390,29 +390,44 @@ class OrchestratorAgent(BaseAgent):
                     "DIRECT": MappingType.DIRECT,
                     "FORMULA": MappingType.FORMULA,
                     "ROUTINE": MappingType.ROUTINE,
-                    'NO_UPDATE':MappingType.NO_UPDATE
+                    'NO_UPDATE':MappingType.NO_UPDATE,
+                    "CONSTANT":MappingType.CONSTANT
                 }.get(rule, MappingType.DIRECT)
 
                 self.logger.info(
                     f"🔧 Rule: {rule} → MappingType: {mapping_type}"
                 )
+                description = row.get("Description", "")
+                source_column = row.get("source_infoobject")
 
+                # CONSTANT FIX
+                if mapping_type == MappingType.CONSTANT:
+                    #source_column = description   # "Constant: Z1"
+                    constant_value = self.extract_constant_value(description)
+
+                    if constant_value is None:
+                        self.logger.info(
+                            f"Skipping CONSTANT row due to placeholder or invalid value: {description}"
+                        )
+                        continue
+
+                    source_column = constant_value
                 mapping = STTMMapping(
                     source_table=source_table,
                     target_table=target_table,
 
-                    # 🔥 InfoObject replaces Field Name & Target
-                    source_column=row.get("source_infoobject"),
+                    # ✅ use the corrected source_column
+                    source_column=source_column,
                     target_column=row.get("target_infoobject"),
 
                     mapping_type=mapping_type,
+
                     formula=row.get("routine_formula") if mapping_type == MappingType.FORMULA else None,
                     abap_routine=row.get("routine_formula") if mapping_type == MappingType.ROUTINE else None,
 
-                    description=row.get("Description", "")
+                    description=description
                 )
-
-
+        
                 self.logger.info(f"✅ Created mapping: {mapping}")
                 mappings.append(mapping)
 
@@ -461,12 +476,13 @@ class OrchestratorAgent(BaseAgent):
                     "target_column": mapping.target_column
                 }
                 result = self.no_update_agent.process(input_data)
-            # elif mapping.mapping_type == MappingType.CONSTANT:
-            #     input_data = {
-            #         "constant_value": mapping.source_column,
-            #         "target_column": mapping.target_column
-            #     }
-            #     result = self.constant_agent.process(input_data)
+            elif mapping.mapping_type == MappingType.CONSTANT:
+                print("ORCH INSIDE CONSTANT")
+                input_data = {
+                    "source_description": mapping.description,
+                    "target_column": mapping.target_column
+                }
+                result = self.constant_agent.process(input_data)
             else:
                 self.log_error(f"Unknown mapping type: {mapping.mapping_type}")
                 return None
@@ -600,3 +616,21 @@ class OrchestratorAgent(BaseAgent):
             self.log_error(error_msg)
             self.update_state("error", error_message=error_msg)
             return {"success": False, "error": error_msg}
+    
+    @staticmethod
+    def extract_constant_value(description: str) -> Optional[str]:
+        if not description:
+            return None
+
+        if ":" not in description:
+            return None
+
+        value = description.split(":", 1)[1].strip()
+
+        # ❌ Skip placeholders like {initial}, {xyz}
+        if "{" in value or "}" in value:
+            return None
+
+        return value
+
+    

@@ -788,6 +788,8 @@ const handleDownloadExcelWorkbook = async () => {
                                         <div>📊 {columnTransformations.filter(t => t.mappingType === 'DIRECT').length} Direct</div>
                                         <div>📐 {columnTransformations.filter(t => t.mappingType === 'FORMULA').length} Formula</div>
                                         <div>⚙️ {columnTransformations.filter(t => t.mappingType === 'ROUTINE').length}  routines processed</div>
+                                        <div>⚙️ {columnTransformations.filter(t => t.mappingType === 'NO_UPDATE').length}  No update</div>
+                                        <div>⚙️ {columnTransformations.filter(t => t.mappingType === 'CONSTANT').length}  constant</div>
                                     </div>
                                 </div>
                                 <div>

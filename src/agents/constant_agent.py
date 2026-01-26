@@ -22,6 +22,7 @@ class ConstantAgent(BaseAgent):
         )
 
     def process(self, input_data: Dict[str, Any]) -> Dict[str, Any]:
+        print("INSIDE CONSTANT AGENT")
         """
         Process a CONSTANT mapping rule and generate SQL expression.
 
@@ -44,16 +45,34 @@ class ConstantAgent(BaseAgent):
                     "error": "Missing required fields: source_description or target_column"
                 }
 
-            desc = source_description.strip()
+            # desc = source_description.strip()
 
-            # Validate & extract constant value
-            if not desc.lower().startswith("constant:"):
+            # # Validate & extract constant value
+            # if not desc.lower().startswith("constant:"):
+            #     return {
+            #         "success": False,
+            #         "error": f"Invalid CONSTANT format: {source_description}"
+            #     }
+
+            # constant_value = desc.split("constant:", 1)[1].strip()
+            desc = source_description.replace("\xa0", " ").strip()
+            desc_lower = desc.lower()
+
+            if not desc_lower.startswith("constant"):
                 return {
                     "success": False,
                     "error": f"Invalid CONSTANT format: {source_description}"
                 }
 
-            constant_value = desc.split("constant:", 1)[1].strip()
+            # Split on first colon safely
+            parts = desc.split(":", 1)
+            if len(parts) != 2:
+                return {
+                    "success": False,
+                    "error": f"Invalid CONSTANT format: {source_description}"
+                }
+
+            constant_value = parts[1].strip()
 
             if constant_value == "":
                 return {
