@@ -85,6 +85,8 @@ const ColumnTransformations: React.FC<ColumnTransformationsProps> = ({
         return 'bg-purple-100 text-purple-800';
       case 'NO UPDATE':
         return 'bg-purple-100 text-red-800';
+      case 'CONSTANT':
+        return 'bg-orange-100 text-red-800';
       default:
         return 'bg-gray-100 text-gray-800';
     }
@@ -99,6 +101,8 @@ const ColumnTransformations: React.FC<ColumnTransformationsProps> = ({
       case 'ROUTINE':
         return <CodeBracketSquareIcon className="w-5 h-5" />;
       case 'NO_UPDATE':
+        return <ArrowRightCircleIcon className="w-5 h-5" />;
+      case 'CONSTANT':
         return <ArrowRightCircleIcon className="w-5 h-5" />;
       default:
         return <span className="text-sm">?</span>;
@@ -390,6 +394,7 @@ const ColumnTransformations: React.FC<ColumnTransformationsProps> = ({
                                             <option value="FORMULA">FORMULA</option>
                                             <option value="ROUTINE">ROUTINE</option>
                                             <option value="NO UPDATE">NO_UPDATE</option>
+                                            <option value="CONSTANT">CONSTANT</option>
                                         </select>
                                     ) : (
                                         <div className="text-sm text-slate-600 bg-white text-black ">
@@ -401,7 +406,9 @@ const ColumnTransformations: React.FC<ColumnTransformationsProps> = ({
                                             'ABAP routine conversion - Complex business logic converted to SQL'}
                                             {transformation.mappingType === 'NO_UPDATE' &&
                                             'Direct field mapping - Simple one-to-one field copy'}
-                                            {!['DIRECT', 'FORMULA', 'ROUTINE', 'NO_UPDATE'].includes(transformation.mappingType) &&
+                                            {transformation.mappingType === 'CONSTANT' &&
+                                            'Direct field mapping - Simple one-to-one field copy'}
+                                            {!['DIRECT', 'FORMULA', 'ROUTINE', 'NO_UPDATE', 'CONSTANT'].includes(transformation.mappingType) &&
                                             'Unknown transformation type'}
                                         </div>
                                     )}
@@ -439,6 +446,10 @@ const ColumnTransformations: React.FC<ColumnTransformationsProps> = ({
     <div className="flex items-center">
       <span className="w-3 h-3 rounded-full bg-red-500 mr-2"></span>
       <span>{filteredTransformations.filter(({data: t}) => t.mappingType === 'NO_UPDATE').length} No_Update</span>
+    </div>
+    <div className="flex items-center">
+      <span className="w-3 h-3 rounded-full bg-orange-500 mr-2"></span>
+      <span>{filteredTransformations.filter(({data: t}) => t.mappingType === 'CONSTANT').length} CONSTANT</span>
     </div>
   </div>
 
