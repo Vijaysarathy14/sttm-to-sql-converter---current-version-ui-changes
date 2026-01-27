@@ -1,6 +1,6 @@
 import { ABAPFile, STTMFile, SqlGenerationResult } from '../types';
 
-const BACKEND_URL = 'http://127.0.0.1:5716';
+const BACKEND_URL = 'http://127.0.0.1:5715';
 //const BACKEND_URL = "https://sttm-to-sql-backendapp-b0e3gtgwg5h4euad.eastus2-01.azurewebsites.net";
 
 

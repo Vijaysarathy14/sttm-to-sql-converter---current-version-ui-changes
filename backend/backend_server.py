@@ -904,5 +904,5 @@ if __name__ == "__main__":
     print(f"Archive folder: {ARCHIVE_FOLDER}")
     print(f"Output folder: {OUTPUT_FOLDER}")
 
-port = int(os.environ.get("PORT", 5716))
+port = int(os.environ.get("PORT", 5715))
 app.run(host="0.0.0.0", port=port, debug=True, threaded=True, use_reloader=False)
