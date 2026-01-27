@@ -67,7 +67,8 @@ class STTMGeneratingAgentFull:
     def generate_from_column_transformations(
         self,
         column_transformations: List[Dict[str, Any]],
-        header_metadata: Dict[str, str]
+        header_metadata: Dict[str, str],
+        routine_context: Optional[Dict[str, str]] = None
     ) -> List[Dict[str, Any]]:
 
         source_table = header_metadata["source_header_name"]
@@ -136,7 +137,13 @@ class STTMGeneratingAgentFull:
                 filter_condition=col.get("filter_condition"),
 
                 # TRACEABILITY
-                transformed_logic=expression
+              #  transformed_logic=expression
+              transformed_logic = self._append_routines_to_logic(
+                    mapping_type,
+                    expression,
+                    routine_context
+                )
+
             )
 
             # -------------------------------
@@ -149,6 +156,31 @@ class STTMGeneratingAgentFull:
 
         return sttm_rows
         
+    def _append_routines_to_logic(
+                self,
+                rule_type: str,
+                field_expression: Optional[str],
+                routine_context: Optional[Dict[str, str]],
+            ) -> Optional[str]:
+
+                if rule_type != "ROUTINE":
+                    return field_expression
+
+                parts = []
+
+                if routine_context and routine_context.get("start_routine_sql"):
+                    parts.append("-- START ROUTINE")
+                    parts.append(routine_context["start_routine_sql"])
+
+                if field_expression:
+                    parts.append("-- FIELD ROUTINE")
+                    parts.append(field_expression)
+
+                if routine_context and routine_context.get("end_routine_sql"):
+                    parts.append("-- END ROUTINE")
+                    parts.append(routine_context["end_routine_sql"])
+
+                return "\n\n".join(parts)
 
     def _load_initial_mapping(self, path: str) -> Dict[str, Dict[str, Any]]:
         import pandas as pd

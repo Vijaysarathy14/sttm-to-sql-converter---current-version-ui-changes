@@ -214,13 +214,28 @@ class OrchestratorAgent(BaseAgent):
                 self.sttm_agent = STTMGeneratingAgentFull(
                     initial_mapping_path=sttm_path
                 )
-                sttm_rows = self.sttm_agent.generate_from_column_transformations(
-                column_transformations=state["column_transformations"],
-                header_metadata={
-                    "source_header_name": source_table,
-                    "target_header_name": target_table
+                routine_context = {
+                    "start_routine_sql": state.get("start_sql"),
+                    # future-proof
+                    "end_routine_sql": state.get("end_sql") if "end_sql" in state else None
                 }
-            )
+
+                sttm_rows = self.sttm_agent.generate_from_column_transformations(
+                    column_transformations=state["column_transformations"],
+                    header_metadata={
+                        "source_header_name": source_table,
+                        "target_header_name": target_table
+                    },
+                    routine_context=routine_context
+                )
+
+            #     sttm_rows = self.sttm_agent.generate_from_column_transformations(
+            #     column_transformations=state["column_transformations"],
+            #     header_metadata={
+            #         "source_header_name": source_table,
+            #         "target_header_name": target_table
+            #     }
+            # )
                 print("GENERATED STTM ROWS:", sttm_rows)
                 state["sttm_rows"] = sttm_rows
 
