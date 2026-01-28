@@ -349,17 +349,17 @@ class OrchestratorAgent(BaseAgent):
             df = df.dropna(how="all").reset_index(drop=True)
             # 🔁 FIX: Handle merged cells (Excel behavior)
             
-            # merged_columns = [
-            #     "Rule Type",
-            #     "Routine/Formula",
-            #     "Description",
-            #     "InfoObject",
-            #     "InfoObject.1"
-            # ]
+            merged_columns = [
+                "Rule Type",
+                "Routine/Formula",
+                "Description",
+                "InfoObject",
+                "InfoObject.1"
+            ]
 
-            # for col in merged_columns:
-            #     if col in df.columns:
-            #         df[col] = df[col].replace("", pd.NA).ffill()
+            for col in merged_columns:
+                if col in df.columns:
+                    df[col] = df[col].replace("", pd.NA).ffill()
 
             self.logger.info(f"📑 Columns after rename: {df.columns.tolist()}")
             self.logger.info(f"📑 Data preview:\n{df.head(5)}")
