@@ -39,6 +39,7 @@ class STTMRow:
     source_field_description: Optional[str] = None
     source_field_data_type: Optional[str] = None
     source_field_length: Optional[int] = None
+    aggregation: Optional[str] = None
 
     rule_type: Optional[str] = None  # DIRECT | FORMULA | ROUTINE
     routine_or_formula_logic: Optional[str] = None
@@ -65,25 +66,24 @@ class STTMGeneratingAgentFull:
     # Public API
     # ---------------------------
     def generate_from_column_transformations(
-        self,
-        column_transformations: List[Dict[str, Any]],
-        header_metadata: Dict[str, str],
-        routine_context: Optional[Dict[str, str]] = None
-    ) -> List[Dict[str, Any]]:
+    self,
+    column_transformations: List[Dict[str, Any]],
+    header_metadata: Dict[str, str],
+    routine_context: Optional[Dict[str, str]] = None,
+) -> List[Dict[str, Any]]:
 
         source_table = header_metadata["source_header_name"]
         target_infoobject_name = header_metadata["target_header_name"]
 
         sttm_rows = []
         sno = 1
-
+        print(column_transformations,"column transformations in sttm generation")
         for col in column_transformations:
             mapping_type = col.get("rule_type", "DIRECT").upper()
             expression = col.get("expression")
-            dependencies = col.get("dependencies", [])
 
             # -------------------------------
-            # SOURCE FIELD (FIXED)
+            # SOURCE FIELD
             # -------------------------------
             source_field = None
             if mapping_type == "DIRECT" and expression:
@@ -97,24 +97,28 @@ class STTMGeneratingAgentFull:
                 routine_or_formula_logic = expression
 
             # -------------------------------
-            # LOOKUP TABLE
+            # LOOKUP TABLE (PER COLUMN ✅)
             # -------------------------------
-            lookup_table_name = None
-            if dependencies:
-                lookup_table_name = ",".join(dependencies)
+            lookup_tables = []
+            print(col.get("abap_routine"),"abap routine in sttm generation")
+            print(mapping_type,"mapping type in sttm generation")
+            if mapping_type == "ROUTINE":
+                print("INSIDE ROUTINE TYPE")
+                lookup_tables = self._extract_lookup_tables_from_abap(
+                    col["abap_routine"]
+                )
 
             # -------------------------------
             # BUILD STTM ROW
             # -------------------------------
+            lookup_table_name=",".join(lookup_tables) if lookup_tables else None
+            print(lookup_table_name,"lookup table name")
             sttm_row = STTMRow(
                 sno=sno,
 
                 # TARGET
                 target_infoobject_name=target_infoobject_name,
                 target_infoobject_column_name=col.get("target_column"),
-                target_column_description=None,
-                target_infoobject_data_type=None,
-                target_infoobject_length=None,
 
                 # TRANSFORMATION
                 transformation_order=sno,
@@ -123,38 +127,32 @@ class STTMGeneratingAgentFull:
                 # SOURCE
                 source_object_name=source_table if source_field else None,
                 source_field=source_field,
-                source_field_description=None,
-                source_field_data_type=None,
-                source_field_length=None,
+                aggregation=col.get("aggregation"),
 
                 # RULE
                 rule_type=mapping_type,
                 routine_or_formula_logic=routine_or_formula_logic,
 
-                # LOOKUP / JOIN / FILTER
-                lookup_table_name=lookup_table_name,
+                # LOOKUP ✅
+                lookup_table_name=",".join(lookup_tables) if lookup_tables else None,
                 joining_condition=col.get("joining_condition"),
                 filter_condition=col.get("filter_condition"),
 
                 # TRACEABILITY
-              #  transformed_logic=expression
-              transformed_logic = self._append_routines_to_logic(
+                transformed_logic=self._append_routines_to_logic(
                     mapping_type,
                     expression,
                     routine_context
                 )
-
             )
-
-            # -------------------------------
-            # ✅ ENRICH USING INITIAL MAPPING
-            # -------------------------------
+            print("Built STTM row:",asdict(sttm_row))
             sttm_row = self._enrich_from_initial(sttm_row)
-
             sttm_rows.append(asdict(sttm_row))
             sno += 1
 
         return sttm_rows
+
+
         
     def _append_routines_to_logic(
                 self,
@@ -223,17 +221,16 @@ class STTMGeneratingAgentFull:
             if col not in df.columns:
                 raise ValueError(f"❌ Required column missing in STTM: {col}")
 
+
         # ---------- BUILD MAPPING ----------
         mapping = {}
 
         for _, row in df.iterrows():
-            # 🔑 SOURCE FIELD = Source InfoObject
-            source_infoobject = str(row["infoobject"]).strip().upper()
 
-            if not source_infoobject or source_infoobject == "NAN":
-                continue
+            source_io = str(row["infoobject"]).strip().upper()
+            target_io = str(row["infoobject.1"]).strip().upper()
 
-            mapping[source_infoobject] = {
+            record = {
                 # -------- SOURCE --------
                 "source_field_description": row["description"],
                 "source_field_data_type": row["data type"],
@@ -247,7 +244,17 @@ class STTMGeneratingAgentFull:
                 # -------- RULE --------
                 "rule_type": row["rule type"],
                 "rule_context": row["routine/formula"],
+                "aggregation": row["aggregation"],
             }
+
+            # ✅ Index by SOURCE InfoObject
+            if source_io and source_io != "NAN":
+                mapping[source_io] = record
+
+            # ✅ ALSO index by TARGET InfoObject
+            if target_io and target_io != "NAN":
+                mapping[target_io] = record
+
 
         return mapping
 
@@ -380,7 +387,7 @@ class STTMGeneratingAgentFull:
             jm = join_map[source_obj]
             lookup_table_name = jm.get("subquery_sql") or jm.get("source_table")
             joining_condition = jm.get("on_condition")
-
+        print("triggering fallback build row",lookup_table_name)
         row = STTMRow(
             sno=sno,
             target_infoobject_name=f"0{target_col.upper()}" if target_col else None,
@@ -400,7 +407,7 @@ class STTMGeneratingAgentFull:
             lookup_table_name=lookup_table_name,
             joining_condition=joining_condition,
             filter_condition=None,
-            transformed_logic=raw_sql
+            transformed_logic=raw_sql,
         )
         return row
 
@@ -430,6 +437,22 @@ class STTMGeneratingAgentFull:
             if m:
                 return m.group(1)
         return None
+
+    def _extract_lookup_tables_from_abap(self, abap_code: str) -> List[str]:
+        print("EXTRACT LOOKUP TABLES FROM ABAP",abap_code)
+        if not abap_code:
+            return []
+
+        tables = []
+        pattern = re.compile(r"READ\s+TABLE\s+([A-Z0-9_]+)", re.IGNORECASE)
+
+        for match in pattern.finditer(abap_code):
+            table = match.group(1).upper()
+            if table not in tables:
+                tables.append(table)
+        print(tables,"lookup tables")
+        return tables
+
 
     # ---------------------------
     # Enrich a fallback row using initial mapping (if present)
@@ -462,21 +485,24 @@ class STTMGeneratingAgentFull:
             print("❌ [STTM] Initial mapping not loaded")
             return fallback
 
-        raw_key = fallback.source_field or ""
+        # ----------------------------
+        # Determine enrichment key
+        # ----------------------------
+        if fallback.rule_type == "DIRECT" and fallback.source_field:
+            raw_key = fallback.source_field
+        else:
+            # ✅ ROUTINE / FORMULA → enrich using TARGET InfoObject
+            raw_key = fallback.target_infoobject_column_name
+
+        if not raw_key:
+            print("⚠ No enrichment key available")
+            return fallback
 
         # Normalize lookup key
-        if "." in raw_key:
-            key = raw_key.split(".")[-1].strip().upper()
-        else:
-            key = raw_key.strip().upper()
+        key = raw_key.split(".")[-1].strip().upper()
 
         print("\n================ STTM ENRICH DEBUG ================")
         print(f"🔍 Lookup key           : {key}")
-
-        if not key or key == "NAN":
-            print("⚠ Constant / derived column – skipping enrichment")
-            print("==================================================")
-            return fallback
 
         row = self.initial_map.get(key)
 
@@ -490,30 +516,34 @@ class STTMGeneratingAgentFull:
         # -------- SOURCE --------
         fallback.source_field_description = (
             fallback.source_field_description
-            or row["source_field_description"]
+            or row.get("source_field_description")
         )
         fallback.source_field_data_type = (
             fallback.source_field_data_type
-            or row["source_field_data_type"]
+            or row.get("source_field_data_type")
         )
         fallback.source_field_length = (
             fallback.source_field_length
-            or self._to_int(row["source_field_length"])
+            or self._to_int(row.get("source_field_length"))
         )
 
         # -------- TARGET --------
         fallback.target_column_description = (
             fallback.target_column_description
-            or row["target_column_description"]
+            or row.get("target_column_description")
         )
-
         fallback.target_infoobject_data_type = (
             fallback.target_infoobject_data_type
-            or row["target_infoobject_data_type"]
+            or row.get("target_infoobject_data_type")
         )
         fallback.target_infoobject_length = (
             fallback.target_infoobject_length
-            or self._to_int(row["target_infoobject_length"])
+            or self._to_int(row.get("target_infoobject_length"))
+        )
+
+        fallback.aggregation = (
+            fallback.aggregation
+            or row.get("aggregation")
         )
 
         print("✔ Enrichment applied successfully")
@@ -568,8 +598,7 @@ class STTMGeneratingAgentFull:
     #             # Excel sheet name must be <= 31 chars
     #             safe_sheet = sheet_name[:31]
     #             df.to_excel(writer, sheet_name=safe_sheet, index=False)  
-    # 
 
     def write_excel_single(self, sttm_rows: List[Dict[str, Any]], excel_path: str):
         df = pd.DataFrame(sttm_rows)
-        df.to_excel(excel_path, sheet_name="STTM", index=False)  
+        df.to_excel(excel_path, sheet_name="STTM", index=False)   

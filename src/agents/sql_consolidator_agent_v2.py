@@ -48,7 +48,8 @@ class SQLConsolidatorAgentV2(BaseAgent):
                     "dependencies": snippet.get("dependencies", []),
                     "source_table": snippet.get("source_table"),
                     "target_table": snippet.get("target_table"),
-                    "rule_type": snippet.get("mapping_type")
+                    "rule_type": snippet.get("mapping_type"),
+                    "abap_routine": snippet.get("abap_routine")
                 })
             
             self.update_state(
@@ -131,6 +132,7 @@ class SQLConsolidatorAgentV2(BaseAgent):
                         mapping_type=MappingType(snippet.get("mapping_type", "DIRECT")),
                         target_table=snippet.get("target_table"),
                         source_table=snippet.get("source_table"),
+                        abap_routine=snippet.get("abap_routine"),
                     )
                 )
 
