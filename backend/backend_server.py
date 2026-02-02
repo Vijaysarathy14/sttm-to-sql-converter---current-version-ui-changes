@@ -407,52 +407,6 @@ def update_transformations():
                     sttm_agent.write_excel_single(new_sttm_rows, found_path)
                 else:
                     logging.warning(f"⚠️ Could not find Excel path for {normalized_sheet} to refresh")    
-        # if result["success"]:
-        #     new_sql = result["consolidated_sql"]
-            
-        #     # 3. CRITICAL: Update the session result object so it persists
-        #     if session.result:
-                
-        #         # Update the main SQL content for the viewer
-        #         session.result["sql_content"] = new_sql
-                
-        #         # Update the physical file on disk so "Download SQL" works
-        #         with open(session.result["sql_file"], "w") as f:
-        #             f.write(new_sql)
-        #         from src.agents.sttm_agent_v1 import STTMGeneratingAgentFull
-        #         sttm_agent = STTMGeneratingAgentFull(initial_mapping_path=None)
-                
-        #         new_sttm_rows = sttm_agent.generate_from_sql(
-        #             new_sql,
-        #             header_metadata={
-        #                 "source_header_name": sheet_name.replace(".csv", ""),
-        #                 "target_header_name": "0MAT_PLANT"
-        #             }
-        #         )
-
-        #         # 3. CRITICAL: Overwrite the correct Excel file
-        #         json_content = session.result.get("json_content", {})
-        #         orchestrator_results = json_content.get("orchestrator_state", {}).get("results", {})
-                
-        #         # Match the normalization used in download_excel
-        #         normalized_sheet = sheet_name.replace(".csv", "").strip()
-                
-        #         # Search for the excel_path across all orchestrator results
-        #         found_path = None
-        #         for file_name, file_result in orchestrator_results.items():
-        #             excel_outputs = file_result.get("excel_outputs", {})
-        #             if normalized_sheet in excel_outputs:
-        #                 found_path = excel_outputs[normalized_sheet]
-        #                 # Update the in-memory rows so UI JSON is also fresh
-        #                 file_result["sttm_rows"] = new_sttm_rows
-        #                 file_result["consolidated_sql"] = new_sql
-        #                 break
-                
-        #         if found_path and os.path.exists(found_path):
-        #             sttm_agent.write_excel_single(new_sttm_rows, found_path)
-        #             logging.info(f"✅ Successfully refreshed Excel file at {found_path}")
-        #         else:
-        #             logging.warning(f"⚠️ Could not find Excel path for {normalized_sheet} to refresh")
 
             return jsonify({"success": True, "consolidated_sql": new_sql})
 
@@ -483,7 +437,9 @@ def download_excel(session_id, sheet_name):
     )
 
     excel_outputs = {}
+    print("🔥 DEBUG: orchestrator_results =", orchestrator_results)
     for file_name, file_result in orchestrator_results.items():
+        print(file_result,"file_result in download excel")
         file_excels = file_result.get("excel_outputs", {})
         if file_excels:
             excel_outputs.update(file_excels)

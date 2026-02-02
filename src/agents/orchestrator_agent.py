@@ -66,6 +66,7 @@ class OrchestratorAgent(BaseAgent):
                 sttm_path = state.get("sttm_path")
                 self.log_info(f"STTM PATH INSIDE PARSE NODE: {sttm_path}")
                 sttm_definition = self._parse_sttm_file(sttm_path)
+                print(sttm_definition,"sttm definition in parse node")
                 state["sttm_definition"] = sttm_definition
                 state["status"] = "sttm_parsed"
                 self.log_info(f"Parsed STTM with {len(sttm_definition.mappings)} mappings")
@@ -164,7 +165,8 @@ class OrchestratorAgent(BaseAgent):
                             "dependencies": snippet.dependencies,
                             "mapping_type": snippet.mapping_type.value,
                             "source_table": snippet.source_table,
-                            "target table": snippet.target_table
+                            "target table": snippet.target_table,
+                            "abap_routine": snippet.abap_routine
                         }
                         for snippet in sql_snippets
                     ],
@@ -187,81 +189,60 @@ class OrchestratorAgent(BaseAgent):
                 state["consolidated_sql"] = f"-- Error occurred during SQL generation\n-- Error: {error_msg}\nSELECT 'Error: {error_msg}' AS error_message;"
                 return state
         def generate_sttm_node(state: Dict[str, Any]) -> Dict[str, Any]:
-            """Generate STTM rows from consolidated SQL and write Excel output."""
             try:
                 sql_script = state.get("consolidated_sql")
                 if not sql_script:
                     state["errors"] = state.get("errors", []) + ["No consolidated SQL to generate STTM"]
                     state["status"] = "error"
                     return state
+
                 sttm_path = state.get("sttm_path")
                 if not sttm_path:
                     raise ValueError("STTM input path missing")
 
-                # ✅ STORE ORIGINAL STTM PATH
-                state["initial_sttm_path"] = sttm_path
-                
-                # Generate STTM rows
+                sheet_name = state.get("sheet_name", "Sheet1").replace(".csv", "").strip()
+
+                # ---------- READ HEADER ----------
                 df_raw = pd.read_csv(sttm_path, header=None, keep_default_na=False)
-                raw_source_table = str(df_raw.iloc[1, 0]).strip()
-                raw_target_table = str(df_raw.iloc[1, 1]).strip()
+                source_table = str(df_raw.iloc[1, 0]).strip().split()[0]
+                target_table = str(df_raw.iloc[1, 1]).strip().split()[-1]
 
-                source_table = raw_source_table.split()[0]
-                target_table = raw_target_table.split()[-1]
-                sttm_path = state.get("sttm_path")
-
-                # 🔥 Recreate STTM agent WITH input STTM as mapping source
+                # ---------- RECREATE AGENT ----------
                 self.sttm_agent = STTMGeneratingAgentFull(
                     initial_mapping_path=sttm_path
                 )
-                routine_context = {
-                    "start_routine_sql": state.get("start_sql"),
-                    # future-proof
-                    "end_routine_sql": state.get("end_sql") if "end_sql" in state else None
-                }
 
+                # ---------- GENERATE STTM ----------
                 sttm_rows = self.sttm_agent.generate_from_column_transformations(
                     column_transformations=state["column_transformations"],
                     header_metadata={
                         "source_header_name": source_table,
                         "target_header_name": target_table
                     },
-                    routine_context=routine_context
+                    routine_context={
+                        "start_routine_sql": state.get("start_sql"),
+                        "end_routine_sql": state.get("end_sql")
+                    }
                 )
 
-            #     sttm_rows = self.sttm_agent.generate_from_column_transformations(
-            #     column_transformations=state["column_transformations"],
-            #     header_metadata={
-            #         "source_header_name": source_table,
-            #         "target_header_name": target_table
-            #     }
-            # )
-                print("GENERATED STTM ROWS:", sttm_rows)
+                # ---------- WRITE EXCEL ----------
+                output_dir = os.path.dirname(sttm_path)
+                excel_path = os.path.join(output_dir, f"{sheet_name}_sttm.xlsx")
+
+                self.sttm_agent.write_excel_single(sttm_rows, excel_path)
+
+                # ---------- 🔑 STORE OUTPUT ----------
                 state["sttm_rows"] = sttm_rows
+                state["excel_outputs"] = {
+                    sheet_name: excel_path
+                }
 
-                # ✅ per-sheet Excel output
-                sheet_name = state.get("sheet_name", "default")
-
-                output_dir = "/tmp/sttm_sql_conversion/archive"
-                os.makedirs(output_dir, exist_ok=True)
-
-                output_path = os.path.join(
-                    output_dir,
-                    f"{sheet_name}_sttm.xlsx"
-                )
-
-                self.sttm_agent.write_excel_single(sttm_rows, output_path)
-
-                state.setdefault("excel_outputs", {})
-                state["excel_outputs"][sheet_name] = output_path
-
-                state["status"] = "sttm_generated"
-                self.log_info(f"STTM generation completed and Excel saved: {output_path}")
-
+                state["status"] = "success"
                 return state
 
             except Exception as e:
-                state["errors"] = state.get("errors", []) + [f"STTM generation failed: {str(e)}"]
+                self.logger.exception("❌ STTM generation failed")
+                state["errors"] = state.get("errors", []) + [str(e)]
                 state["status"] = "error"
                 return state
 
@@ -292,38 +273,25 @@ class OrchestratorAgent(BaseAgent):
         try:
             self.logger.info(f"📥 Parsing STTM file: {sttm_path}")
 
-            # ---------- RAW READ ----------
             df_raw = pd.read_csv(sttm_path, header=None)
-            start_routine_abap = None
 
-            # Assuming:
-            # Row 0 → headers
-            # Row 1 → values
+            # ---------- START ROUTINE ----------
+            start_routine_abap = None
             try:
-                start_routine_abap = str(df_raw.iloc[1, 2]).strip()  # column index of Start Routine
-                if start_routine_abap and start_routine_abap.lower() != "nan":
-                    self.logger.info("🧩 Start Routine detected")
-                else:
+                start_routine_abap = str(df_raw.iloc[1, 2]).strip()
+                if not start_routine_abap or start_routine_abap.lower() == "nan":
                     start_routine_abap = None
             except Exception:
                 start_routine_abap = None
-            self.logger.info(f"📄 Raw DF shape: {df_raw.shape}")
-            self.logger.info(f"📄 Raw DF preview:\n{df_raw.head(10)}")
 
             # ---------- SOURCE / TARGET ----------
             raw_source_table = str(df_raw.iloc[1, 0]).strip()
             raw_target_table = str(df_raw.iloc[1, 1]).strip()
 
-            self.logger.info(f"🔹 Raw source table cell: {raw_source_table}")
-            self.logger.info(f"🔹 Raw target table cell: {raw_target_table}")
-
             source_table = raw_source_table.split()[0]
             target_table = raw_target_table.split()[-1]
 
-            self.logger.info(f"✅ Parsed source_table: {source_table}")
-            self.logger.info(f"✅ Parsed target_table: {target_table}")
-
-                        # ---------- HEADER DETECTION (SAFE) ----------
+            # ---------- HEADER DETECTION ----------
             header_index = None
             for idx, val in enumerate(df_raw[0].astype(str)):
                 if val.strip().lower() == "source":
@@ -331,9 +299,7 @@ class OrchestratorAgent(BaseAgent):
                     break
 
             if header_index is None:
-                raise ValueError("❌ Could not detect STTM header row (Source not found)")
-
-            self.logger.info(f"🧭 Detected header index: {header_index}")
+                raise ValueError("Could not detect STTM header row")
 
             # ---------- FINAL DF ----------
             df = pd.read_csv(
@@ -344,8 +310,6 @@ class OrchestratorAgent(BaseAgent):
             )
 
             df.rename(columns=lambda x: str(x).strip(), inplace=True)
-
-            # Remove empty rows if any
             df = df.dropna(how="all").reset_index(drop=True)
             # 🔁 FIX: Handle merged cells (Excel behavior)
             
@@ -364,98 +328,61 @@ class OrchestratorAgent(BaseAgent):
             self.logger.info(f"📑 Columns after rename: {df.columns.tolist()}")
             self.logger.info(f"📑 Data preview:\n{df.head(5)}")
 
-            # self.logger.info(f"📑 Columns after rename: {df.columns.tolist()}")
-            # self.logger.info(f"📑 Data preview:\n{df.head(10)}")
 
             df.rename(columns={
-                "InfoObject": "source_infoobject",        # LEFT of Rule Type
-                "InfoObject.1": "target_infoobject",      # RIGHT of Rule Type
+                "InfoObject": "source_infoobject",
+                "InfoObject.1": "target_infoobject",
                 "Rule Type": "rule_type",
                 "Routine/Formula": "routine_formula",
             }, inplace=True)
-            def _normalize_rule_type(val):
-                if val is None:
-                    return ""
-                return (
-                    str(val)
-                    .strip()
-                    .upper()
-                    .lstrip("[")
-                    .rstrip("]")
-                )
 
-            df["rule_type_normalized"] = df["rule_type"].apply(_normalize_rule_type)
-            df = df[
-                (df["source_infoobject"].notna()) |
-                (df["rule_type_normalized"] == "NO_UPDATE")
-            ]
+            def normalize_rule(val):
+                return str(val).strip().upper().strip("[]") if val else ""
 
-            self.logger.info(f"📑 Rows after filtering null source_column: {len(df)}")
+            df["rule_type_normalized"] = df["rule_type"].apply(normalize_rule)
 
-            # ---------- MAPPINGS ----------
             mappings = []
+            routine_abap_list = []
 
-            for i, row in df.iterrows():
-                self.logger.info(f"➡️ Processing row {i}: {row.to_dict()}")
-
-                rule = row.get("rule_type_normalized", "DIRECT") or "DIRECT"
-                self.log_info(f"ruless:{rule}")
+            for _, row in df.iterrows():
+                rule = row.get("rule_type_normalized", "DIRECT")
 
                 mapping_type = {
                     "DIRECT": MappingType.DIRECT,
                     "FORMULA": MappingType.FORMULA,
                     "ROUTINE": MappingType.ROUTINE,
-                    'NO_UPDATE':MappingType.NO_UPDATE,
-                    "CONSTANT":MappingType.CONSTANT
+                    "CONSTANT": MappingType.CONSTANT,
+                    "NO_UPDATE": MappingType.NO_UPDATE,
                 }.get(rule, MappingType.DIRECT)
 
-                self.logger.info(
-                    f"🔧 Rule: {rule} → MappingType: {mapping_type}"
-                )
-                description = row.get("Description", "")
-                source_column = row.get("source_infoobject")
+                abap_routine = None
+                if mapping_type == MappingType.ROUTINE:
+                    abap_routine = row.get("routine_formula")
+                    if abap_routine:
+                        routine_abap_list.append(abap_routine)
 
-                # CONSTANT FIX
-                if mapping_type == MappingType.CONSTANT:
-                    #source_column = description   # "Constant: Z1"
-                    constant_value = self.extract_constant_value(description)
-
-                    if constant_value is None:
-                        self.logger.info(
-                            f"Skipping CONSTANT row due to placeholder or invalid value: {description}"
-                        )
-                        continue
-
-                    source_column = constant_value
                 mapping = STTMMapping(
                     source_table=source_table,
                     target_table=target_table,
-
-                    # ✅ use the corrected source_column
-                    source_column=source_column,
+                    source_column=row.get("source_infoobject"),
                     target_column=row.get("target_infoobject"),
-
                     mapping_type=mapping_type,
-
                     formula=row.get("routine_formula") if mapping_type == MappingType.FORMULA else None,
-                    abap_routine=row.get("routine_formula") if mapping_type == MappingType.ROUTINE else None,
-
-                    description=description
+                    abap_routine=abap_routine,
+                    description=row.get("Description", "")
                 )
-        
-                self.logger.info(f"✅ Created mapping: {mapping}")
-                mappings.append(mapping)
 
-            self.logger.info(f"🎯 Total mappings created: {len(mappings)}")
+                mappings.append(mapping)
 
             return STTMDefinition(
                 source_tables=[source_table],
                 target_table=target_table,
                 mappings=mappings,
-                start_routine=start_routine_abap   # ✅ ADD THIS FIELD
+                start_routine=start_routine_abap,
+                routine_abap_code="\n".join(routine_abap_list) if routine_abap_list else None
             )
 
-        except Exception as e:
+        except Exception:
             self.logger.exception("❌ STTM parsing error")
             raise
     def _process_single_mapping(self, mapping: STTMMapping) -> Optional[SQLSnippet]:
@@ -509,7 +436,8 @@ class OrchestratorAgent(BaseAgent):
                     dependencies=result.get("dependencies", []),
                     mapping_type=mapping.mapping_type,
                     source_table = mapping.source_table,
-                    target_table = mapping.target_table
+                    target_table = mapping.target_table,
+                    abap_routine=mapping.abap_routine
                 )
             else:
                 self.log_error(f"Failed to process mapping: {result.get('error', 'Unknown error')}")
@@ -572,8 +500,10 @@ class OrchestratorAgent(BaseAgent):
             self.log_info(f"🧾 STTM rows extracted: {len(final_state.get('sttm_rows', []))}")
 
             # ---------- SUCCESS PATH ----------
-            if final_state["status"] in ("completed", "sttm_generated"):
-
+            print(final_state,"final state in orchestrator")
+            print(final_state["status"],"final state status in orchestrator")
+            if final_state["status"] in ("completed", "sttm_generated","success"):
+                
                 # Initialize aggregation dict if missing
                 if self.state.results is None:
                     self.log_info("🆕 Initializing orchestrator results container")

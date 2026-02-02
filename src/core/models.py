@@ -31,6 +31,7 @@ class STTMDefinition:
     target_table: str
     mappings: List[STTMMapping]
     start_routine: Optional[str] = None
+    routine_abap_code: Optional[str] = None
     metadata: Optional[Dict[str, Any]] = None
 
 @dataclass
@@ -42,6 +43,7 @@ class SQLSnippet:
     mapping_type: MappingType
     target_table: str  # Target table from STTM CSV
     source_table: str  # Source table from STTM CSV
+    abap_routine: Optional[str] = None
 
 @dataclass
 class ConsolidatedSQL:
