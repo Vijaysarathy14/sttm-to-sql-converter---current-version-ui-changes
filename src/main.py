@@ -279,7 +279,7 @@ Examples:
 
         logger.info(f"[DEBUG] Final STTM file path: {sttm_file_path}")
 
-        # Path existence check
+
 # Normalize path(s)
         # Normalize STTM paths
         sttm_files = normalize_sttm_paths(sttm_file_path, logger)
@@ -358,8 +358,25 @@ Examples:
 
             #  Ignore non-transformation sheets
             if sheet_name.strip().lower() in IGNORED_SHEET_NAMES:
-                logger.info(f"Skipping non-transformation sheet: {sheet_name}")
+                logger.info(f"📄 Capturing non-transformation sheet as-is: {sheet_name}")
+
+                result = {
+                    "success": True,
+                    "sheet_name": sheet_name,
+                    "status": "non_transformation",
+                    "raw_sheet_path": sttm_file,
+                    "sttm_rows": None,
+                    "sql_snippets": [],
+                    "consolidated_sql": None,
+                }
+
+                # ✅ keep only in all_results
+                all_results[sheet_name] = result
+
                 continue
+
+
+
 
             logger.info(f" Processing transformation sheet: {sheet_name}")
 
@@ -393,7 +410,14 @@ Examples:
                     f.write(f"-- =====================================\n")
                     f.write(f"-- Sheet: {sheet_name}\n")
                     f.write(f"-- =====================================\n\n")
-                    f.write(sheet_result["consolidated_sql"])
+                    consolidated_sql = sheet_result.get("consolidated_sql")
+                    if consolidated_sql:
+                        f.write(consolidated_sql)
+                        f.write("\n\n")
+                    else:
+                        logger.info(
+                            f"Skipping SQL write for non-transformation sheet: {sheet_name}"
+                        )
                     f.write("\n\n")
 
             logger.info(f"SQL script saved to: {sql_path}")
