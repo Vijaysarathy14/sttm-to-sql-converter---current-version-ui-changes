@@ -419,12 +419,24 @@ class OrchestratorAgent(BaseAgent):
                 }
                 result = self.no_update_agent.process(input_data)
             elif mapping.mapping_type == MappingType.CONSTANT:
-                print("ORCH INSIDE CONSTANT")
-                input_data = {
-                    "source_description": mapping.description,
+                constant_value = self.extract_constant_value(mapping.description)
+                if constant_value is None:
+                    self.log_info(
+                        f"⏭️ Skipping CONSTANT mapping for {mapping.target_column} "
+                        f"due to invalid/placeholder description: {mapping.description}"
+                    )
+                    return None
+
+                result = self.constant_agent.process({
+                    "constant_value": constant_value,
                     "target_column": mapping.target_column
-                }
-                result = self.constant_agent.process(input_data)
+                })
+                # print("ORCH INSIDE CONSTANT")
+                # input_data = {
+                #     "source_description": mapping.description,
+                #     "target_column": mapping.target_column
+                # }
+                # result = self.constant_agent.process(input_data)
             else:
                 self.log_error(f"Unknown mapping type: {mapping.mapping_type}")
                 return None
