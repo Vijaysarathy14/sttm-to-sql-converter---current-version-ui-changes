@@ -78,6 +78,7 @@ class ProcessingSession:
         self.start_time = datetime.now()
         self.sttm_file = None
         self.abap_files = []
+        self.original_sttm_excel = None
 
     def add_log(self, message: str, level: str = "INFO"):
         """Add a log entry with timestamp."""
@@ -139,10 +140,25 @@ def start_session():
 
     return jsonify({"session_id": session_id, "status": "initialized"})
 
-
+IGNORED_SHEET_NAMES = {
+    "information",
+    "data flow",
+    "infoprovider structure",
+    "Infoproviders Structure",
+    "Infoproviders_Structure",
+    "datasource structure",
+    "lookups",
+    "Informations",
+    "dataflow",
+    "infoprovider",
+    "info provider",
+    "datasource",
+    "data source",
+    "lookup",
+}
 @app.route("/upload-sttm", methods=["POST"])
 def upload_sttm():
-    ALLOWED_EXT = (".xlsx", ".xls",".csv")
+    ALLOWED_EXT = (".xlsx", ".xls", ".csv")
     session_id = request.form.get("session_id")
 
     if not session_id or session_id not in active_sessions:
@@ -165,39 +181,51 @@ def upload_sttm():
         excel_path = Path(UPLOAD_FOLDER) / f"{session_id}_sttm{Path(filename).suffix}"
         file.save(excel_path)
 
+        # 🔥 Preserve original Excel (required for diagrams)
+        session.original_sttm_excel = str(excel_path)
+
         archived_path = archive_file(excel_path, filename)
 
+        # ⚠️ pandas ONLY for deciding transformation sheets
         df_dict = pd.read_excel(excel_path, sheet_name=None)
 
         extracted_csv_paths = []
-        for sheet_name, df in df_dict.items():
-            safe_sheet = "".join(c if (c.isalnum() or c in ("_", "-")) else "_" for c in sheet_name).strip()
-            if not safe_sheet:
-                safe_sheet = "sheet"
 
-            csv_filename = f"{safe_sheet}.csv"
+        for sheet_name, df in df_dict.items():
+            normalized = sheet_name.strip().lower()
+
+            safe_sheet = "".join(
+                c if (c.isalnum() or c in ("_", "-")) else "_" for c in sheet_name
+            ).strip() or "sheet"
+
+            # 🚫 NON-TRANSFORMATION → DO NOTHING (NO CSV)
+            if normalized in IGNORED_SHEET_NAMES:
+                session.add_log(
+                    f"Preserved non-transformation sheet as-is: {sheet_name}"
+                )
+                csv_filename = f"{safe_sheet}.xlsx"
+            else:
+                csv_filename = f"{safe_sheet}.csv"
             csv_path = Path(UPLOAD_FOLDER) / csv_filename
 
             df.to_csv(csv_path, index=False)
 
             extracted_csv_paths.append(str(csv_path))
-            session.add_log(f"Extracted sheet -> CSV: {csv_filename}")
+            session.add_log(f"Extracted transformation sheet -> CSV: {csv_filename}")
 
-        # IMPORTANT — store list so `/process` can detect it
         session.sttm_files = extracted_csv_paths
-
-        print("🔥 DEBUG: Stored STTM files:", session.sttm_files)
 
         return jsonify({
             "success": True,
-            "message": f"STTM workbook uploaded and {len(extracted_csv_paths)} sheet(s) extracted.",
+            "message": f"STTM workbook uploaded. {len(extracted_csv_paths)} transformation sheet(s) extracted.",
             "archived_as": archived_path.name,
             "extracted_files": [Path(p).name for p in extracted_csv_paths],
         })
 
     except Exception as e:
         return jsonify({"error": str(e)}), 500
-    
+
+   
 @app.route("/upload-abap", methods=["POST"])
 def upload_abap():
     """Upload ABAP files."""
@@ -435,6 +463,8 @@ def download_excel(session_id, sheet_name):
     orchestrator_results = (
         json_content.get("orchestrator_state", {}).get("results", {})
     )
+    all_results = json_content.get("results", {})
+
 
     excel_outputs = {}
     print("🔥 DEBUG: orchestrator_results =", orchestrator_results)
@@ -450,6 +480,7 @@ def download_excel(session_id, sheet_name):
     logging.info(f"📥 Requested sheet: {sheet_name}")
     logging.info(f"📥 Normalized sheet: {normalized_sheet}")
     logging.info(f"📦 Available excel sheets: {list(excel_outputs.keys())}")
+
 
     if normalized_sheet not in excel_outputs:
         return jsonify({
@@ -472,14 +503,14 @@ def download_excel(session_id, sheet_name):
         download_name=f"{normalized_sheet}_sttm.xlsx",
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
+
 from openpyxl import load_workbook, Workbook
+import os
 import tempfile
+from flask import send_file, jsonify
+
 @app.route("/download_excel_workbook/<session_id>", methods=["GET"])
 def download_excel_workbook(session_id):
-    """
-    Download ONE consolidated Excel workbook
-    containing ALL transformation sheets.
-    """
 
     if session_id not in active_sessions:
         return jsonify({"error": "Session not found"}), 404
@@ -489,49 +520,65 @@ def download_excel_workbook(session_id):
     if session.status != "completed" or not session.result:
         return jsonify({"error": "Processing not completed"}), 400
 
-    # 🔥 SAME traversal logic you already use
     json_content = session.result.get("json_content", {})
-    orchestrator_results = (
-        json_content.get("orchestrator_state", {}).get("results", {})
-    )
+    orchestrator_results = json_content.get("orchestrator_state", {}).get("results", {})
+    all_results = json_content.get("results", {})
 
-    excel_files = []
+    # =====================================================
+    # 1️⃣ LOAD ORIGINAL EXCEL (for diagrams & non-trans sheets)
+    # =====================================================
+    consolidated_wb = load_workbook(session.original_sttm_excel)
 
+    # =====================================================
+    # 2️⃣ REMOVE ORIGINAL TRANSFORMATION INPUT SHEETS
+    # =====================================================
+    for sheet_name in list(consolidated_wb.sheetnames):
+        normalized = sheet_name.strip().lower()
+        if normalized not in IGNORED_SHEET_NAMES:
+            consolidated_wb.remove(consolidated_wb[sheet_name])
+
+    # =====================================================
+    # 3️⃣ ADD GENERATED TRANSFORMATION STTM SHEETS
+    # =====================================================
     for _, file_result in orchestrator_results.items():
-        file_excels = file_result.get("excel_outputs", {})
-        for _, excel_path in file_excels.items():
-            if os.path.exists(excel_path):
-                excel_files.append(excel_path)
+        excel_outputs = file_result.get("excel_outputs", {})
 
-    if not excel_files:
-        return jsonify({"error": "No Excel files found"}), 404
+        for _, excel_path in excel_outputs.items():
+            if not os.path.exists(excel_path):
+                continue
 
-    # 🧩 Create consolidated workbook
-    consolidated_wb = Workbook()
-    consolidated_wb.remove(consolidated_wb.active)
+            src_wb = load_workbook(excel_path)
+            src_ws = src_wb.active
 
-    for excel_path in excel_files:
-        src_wb = load_workbook(excel_path)
-        src_ws = src_wb.active
+            sheet_name = os.path.basename(excel_path).replace("_sttm.xlsx", "")[:31]
+            tgt_ws = consolidated_wb.create_sheet(title=sheet_name)
 
-        sheet_name = os.path.basename(excel_path).replace("_sttm.xlsx", "")[:31]
-        tgt_ws = consolidated_wb.create_sheet(title=sheet_name)
+            # Copy values
+            for row in src_ws.iter_rows():
+                for cell in row:
+                    tgt_ws[cell.coordinate].value = cell.value
 
-        for row in src_ws.iter_rows(values_only=True):
-            tgt_ws.append(row)
+            # Preserve merged cells
+            for merged in src_ws.merged_cells.ranges:
+                tgt_ws.merge_cells(str(merged))
 
+    # =====================================================
+    # 4️⃣ SAVE CONSOLIDATED WORKBOOK
+    # =====================================================
     output_path = os.path.join(
         tempfile.gettempdir(),
         f"{session_id}_ALL_STTM.xlsx"
     )
+
     consolidated_wb.save(output_path)
 
     return send_file(
         output_path,
         as_attachment=True,
-        download_name="STTM_All_Transformations.xlsx",
+        download_name="STTM_All.xlsx",
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
+
 
 
 def run_main_py(session: ProcessingSession):
