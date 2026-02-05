@@ -303,16 +303,40 @@ class OrchestratorAgent(BaseAgent):
 
             # ---------- FINAL DF ----------
             df = pd.read_csv(
-                sttm_path,
-                skiprows=header_index,
-                header=0,
-                keep_default_na=False
-            )
+                            sttm_path,
+                            skiprows=header_index,
+                            header=0,
+                            keep_default_na=False
+                        )
 
             df.rename(columns=lambda x: str(x).strip(), inplace=True)
+
+            df = df.replace("", pd.NA)
+
+            # ======================================================
+            # 🧹 STEP 2: Remove fully empty rows
+            # ======================================================
             df = df.dropna(how="all").reset_index(drop=True)
-            # 🔁 FIX: Handle merged cells (Excel behavior)
-            
+
+            # ======================================================
+            # 🛑 STEP 3: STOP at first non-STTM row
+            # Rule: Source AND Target cannot both be empty
+            # ======================================================
+
+            stop_idx = None
+            for i, row in df.iterrows():
+                rule_type = pd.isna(row.get("Data Type")) and pd.isna(row.get("Length")) and pd.isna(row.get("Rule Type"))
+                if rule_type :
+                    stop_idx = i
+                    break
+
+            if stop_idx is not None:
+                df = df.iloc[:stop_idx].reset_index(drop=True)
+
+            # ======================================================
+            # 🔁 STEP 4: Handle merged cells SAFELY
+            # (only inside valid STTM block)
+            # ======================================================
             merged_columns = [
                 "Rule Type",
                 "Routine/Formula",
@@ -323,8 +347,12 @@ class OrchestratorAgent(BaseAgent):
 
             for col in merged_columns:
                 if col in df.columns:
-                    df[col] = df[col].replace("", pd.NA).ffill()
+                    df[col] = df[col].ffill()
 
+            # ======================================================
+            # 🧹 STEP 5: Final safety cleanup
+            # ======================================================
+            df = df.dropna(how="all").reset_index(drop=True)
             self.logger.info(f"📑 Columns after rename: {df.columns.tolist()}")
             self.logger.info(f"📑 Data preview:\n{df.head(5)}")
 
