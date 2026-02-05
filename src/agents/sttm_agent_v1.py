@@ -61,6 +61,26 @@ class STTMGeneratingAgentFull:
         print("initial_mapping", initial_mapping_path)
         if initial_mapping_path:
             self.initial_map = self._load_initial_mapping(initial_mapping_path)
+    
+    BW_TO_DATABRICKS_TYPE_MAP = {
+        "CHAR": "STRING",
+        "NUMC": "STRING",
+        "STRING": "STRING",
+        "DATS": "DATE",
+        "TIMS": "STRING",
+        "DEC": "DECIMAL",
+        "CURR": "DECIMAL",
+        "QUAN": "DECIMAL",
+        "INT1": "INT",
+        "INT2": "INT",
+        "INT4": "INT",
+        "INT8": "BIGINT",
+        "FLTP": "DOUBLE",
+        "CUKY": "STRING",
+        "DATS": "DATE",
+        "UNIT": "DECIMAL"
+        
+}
 
     # ---------------------------
     # Public API
@@ -147,6 +167,15 @@ class STTMGeneratingAgentFull:
             )
             print("Built STTM row:",asdict(sttm_row))
             sttm_row = self._enrich_from_initial(sttm_row)
+            bw_dtype = sttm_row.target_infoobject_data_type
+            if isinstance(bw_dtype, str) and bw_dtype.strip():
+                sttm_row.target_infoobject_data_type = self.BW_TO_DATABRICKS_TYPE_MAP.get(
+                    bw_dtype.strip().upper(),
+                    bw_dtype.strip()
+                )
+            else:
+                sttm_row.target_infoobject_data_type = None
+
             sttm_rows.append(asdict(sttm_row))
             sno += 1
 

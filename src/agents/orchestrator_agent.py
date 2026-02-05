@@ -303,16 +303,40 @@ class OrchestratorAgent(BaseAgent):
 
             # ---------- FINAL DF ----------
             df = pd.read_csv(
-                sttm_path,
-                skiprows=header_index,
-                header=0,
-                keep_default_na=False
-            )
+                            sttm_path,
+                            skiprows=header_index,
+                            header=0,
+                            keep_default_na=False
+                        )
 
             df.rename(columns=lambda x: str(x).strip(), inplace=True)
+
+            df = df.replace("", pd.NA)
+
+            # ======================================================
+            # 🧹 STEP 2: Remove fully empty rows
+            # ======================================================
             df = df.dropna(how="all").reset_index(drop=True)
-            # 🔁 FIX: Handle merged cells (Excel behavior)
-            
+
+            # ======================================================
+            # 🛑 STEP 3: STOP at first non-STTM row
+            # Rule: Source AND Target cannot both be empty
+            # ======================================================
+
+            stop_idx = None
+            for i, row in df.iterrows():
+                rule_type = pd.isna(row.get("Data Type")) and pd.isna(row.get("Length")) and pd.isna(row.get("Rule Type"))
+                if rule_type :
+                    stop_idx = i
+                    break
+
+            if stop_idx is not None:
+                df = df.iloc[:stop_idx].reset_index(drop=True)
+
+            # ======================================================
+            # 🔁 STEP 4: Handle merged cells SAFELY
+            # (only inside valid STTM block)
+            # ======================================================
             merged_columns = [
                 "Rule Type",
                 "Routine/Formula",
@@ -323,8 +347,12 @@ class OrchestratorAgent(BaseAgent):
 
             for col in merged_columns:
                 if col in df.columns:
-                    df[col] = df[col].replace("", pd.NA).ffill()
+                    df[col] = df[col].ffill()
 
+            # ======================================================
+            # 🧹 STEP 5: Final safety cleanup
+            # ======================================================
+            df = df.dropna(how="all").reset_index(drop=True)
             self.logger.info(f"📑 Columns after rename: {df.columns.tolist()}")
             self.logger.info(f"📑 Data preview:\n{df.head(5)}")
 
@@ -419,12 +447,24 @@ class OrchestratorAgent(BaseAgent):
                 }
                 result = self.no_update_agent.process(input_data)
             elif mapping.mapping_type == MappingType.CONSTANT:
-                print("ORCH INSIDE CONSTANT")
-                input_data = {
-                    "source_description": mapping.description,
+                constant_value = self.extract_constant_value(mapping.description)
+                if constant_value is None:
+                    self.log_info(
+                        f"⏭️ Skipping CONSTANT mapping for {mapping.target_column} "
+                        f"due to invalid/placeholder description: {mapping.description}"
+                    )
+                    return None
+
+                result = self.constant_agent.process({
+                    "constant_value": constant_value,
                     "target_column": mapping.target_column
-                }
-                result = self.constant_agent.process(input_data)
+                })
+                # print("ORCH INSIDE CONSTANT")
+                # input_data = {
+                #     "source_description": mapping.description,
+                #     "target_column": mapping.target_column
+                # }
+                # result = self.constant_agent.process(input_data)
             else:
                 self.log_error(f"Unknown mapping type: {mapping.mapping_type}")
                 return None
