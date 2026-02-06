@@ -9,12 +9,14 @@ Requirements:
     (Optional) Set up AzureOpenAI and adapt LLM calls if you want LLM enrichment.
 """
 
+from collections import defaultdict
 import csv
 import json
 import os
 import re
 from dataclasses import dataclass, asdict
 from typing import Dict, List, Optional, Any
+from webbrowser import get
 from openpyxl import Workbook
 import pandas as pd
 import sqlglot
@@ -58,10 +60,19 @@ class STTMGeneratingAgentFull:
         :param initial_mapping_path: optional path to the original mapping CSV/TSV to enrich output
         """
         self.initial_map = {}
+        self.lookup_counter = defaultdict(int) 
         print("initial_mapping", initial_mapping_path)
         if initial_mapping_path:
             self.initial_map = self._load_initial_mapping(initial_mapping_path)
-    
+        self.initial_map_by_target = {}
+
+        for source_io, records in self.initial_map.items():
+            for rec in records:
+                tgt = rec.get("target_infoobject_name")
+                if tgt and str(tgt).upper() != "NAN":
+                    print(rec.get("target_infoobject_name"),"target infoobject name in sttm agent")
+                    self.initial_map_by_target[tgt.upper()] = rec
+        print("Initial mapping loaded with keys:",dict(self.initial_map))
     BW_TO_DATABRICKS_TYPE_MAP = {
         "CHAR": "STRING",
         "NUMC": "STRING",
@@ -91,7 +102,7 @@ class STTMGeneratingAgentFull:
     header_metadata: Dict[str, str],
     routine_context: Optional[Dict[str, str]] = None,
 ) -> List[Dict[str, Any]]:
-
+        self.lookup_counter.clear()
         source_table = header_metadata["source_header_name"]
         target_infoobject_name = header_metadata["target_header_name"]
 
@@ -99,6 +110,39 @@ class STTMGeneratingAgentFull:
         sno = 1
         print(column_transformations,"column transformations in sttm generation")
         for col in column_transformations:
+            target_io = col.get("target_column")
+            initial_record = None
+            if target_io:
+                initial_record = self.initial_map_by_target.get(target_io.upper())
+
+            # if initial_record:
+            #     sttm_row.target_column_description = initial_record.get(
+            #         "target_column_description"
+            #     )
+
+            #     sttm_row.target_infoobject_data_type = initial_record.get(
+            #         "target_infoobject_data_type"
+            #     )
+
+            #     sttm_row.target_infoobject_length = initial_record.get(
+            #         "target_infoobject_length"
+            #     )
+
+            #     sttm_row.source_field_data_type = initial_record.get(
+            #         "source_field_data_type"
+            #     )
+
+            #     sttm_row.source_field_length = initial_record.get(
+            #         "source_field_length"
+            #     )
+
+            #     if sttm_row.rule_type == "ROUTINE":
+            #         sttm_row.routine_or_formula_logic = initial_record.get(
+            #             "rule_context"
+            #         )
+
+            #     sttm_row.aggregation = initial_record.get("aggregation")
+            # print(sttm_row,"sttm row after initial mapping enrichment")
             mapping_type = col.get("rule_type", "DIRECT").upper()
             expression = col.get("expression")
 
@@ -106,8 +150,6 @@ class STTMGeneratingAgentFull:
             # SOURCE FIELD
             # -------------------------------
             source_field = None
-            if mapping_type == "DIRECT" and expression:
-                source_field = self._extract_source_column(expression)
 
             # -------------------------------
             # ROUTINE / FORMULA LOGIC
@@ -127,12 +169,14 @@ class STTMGeneratingAgentFull:
                 lookup_tables = self._extract_lookup_tables_from_abap(
                     col["abap_routine"]
                 )
-
+            # initial_mapping = self.initial_map[0].get(source_infoobject_name, [])
+            # print("Initial mapping for source_infoobject_name:", source_infoobject_name, initial_mapping)
             # -------------------------------
             # BUILD STTM ROW
             # -------------------------------
             lookup_table_name=",".join(lookup_tables) if lookup_tables else None
             print(lookup_table_name,"lookup table name")
+            print(initial_record,"initial record")
             sttm_row = STTMRow(
                 sno=sno,
 
@@ -141,14 +185,19 @@ class STTMGeneratingAgentFull:
                 target_infoobject_column_name=col.get("target_column"),
 
                 # TRANSFORMATION
+                target_column_description=initial_record.get("target_column_description") if initial_record else None,
+                target_infoobject_data_type=initial_record.get("target_infoobject_data_type") if initial_record else None,
+                target_infoobject_length=initial_record.get("target_infoobject_length") if initial_record else None,
                 transformation_order=sno,
                 transformation_name=f"[{source_table} -> {target_infoobject_name}]",
 
                 # SOURCE
-                source_object_name=source_table if source_field else None,
-                source_field=source_field,
+                source_object_name=source_table,
+                source_field_description=initial_record.get("source_field_description") if initial_record else None,
+                source_field=initial_record.get("source_infoobject_name") if initial_record else None,
+                source_field_data_type=initial_record.get("source_field_data_type") if initial_record else None,
+                source_field_length=initial_record.get("source_field_length") if initial_record else None,
                 aggregation=col.get("aggregation"),
-
                 # RULE
                 rule_type=mapping_type,
                 routine_or_formula_logic=routine_or_formula_logic,
@@ -166,7 +215,7 @@ class STTMGeneratingAgentFull:
                 )
             )
             print("Built STTM row:",asdict(sttm_row))
-            sttm_row = self._enrich_from_initial(sttm_row)
+            # sttm_row = self._enrich_from_initial(sttm_row)
             bw_dtype = sttm_row.target_infoobject_data_type
             if isinstance(bw_dtype, str) and bw_dtype.strip():
                 sttm_row.target_infoobject_data_type = self.BW_TO_DATABRICKS_TYPE_MAP.get(
@@ -209,8 +258,9 @@ class STTMGeneratingAgentFull:
 
                 return "\n\n".join(parts)
 
-    def _load_initial_mapping(self, path: str) -> Dict[str, Dict[str, Any]]:
+    def _load_initial_mapping(self, path: str) -> Dict[str, List[Dict[str, Any]]]:
         import pandas as pd
+        from collections import defaultdict
 
         # ---------- RAW READ ----------
         df_raw = pd.read_csv(path, header=None)
@@ -226,7 +276,7 @@ class STTMGeneratingAgentFull:
             raise ValueError("❌ Could not detect STTM header row")
 
         # ---------- READ WITH HEADER ----------
-        df = pd.read_csv(path, skiprows=header_index)
+        df = pd.read_csv(path, skiprows=header_index, header=0)
         df.columns = [c.strip().lower() for c in df.columns]
 
         # ---------- REQUIRED COLUMNS ----------
@@ -250,25 +300,28 @@ class STTMGeneratingAgentFull:
             if col not in df.columns:
                 raise ValueError(f"❌ Required column missing in STTM: {col}")
 
-
-        # ---------- BUILD MAPPING ----------
-        mapping = {}
+        # ---------- BUILD MAPPING (FIXED) ----------
+        mapping = defaultdict(list)
 
         for _, row in df.iterrows():
 
             source_io = str(row["infoobject"]).strip().upper()
+            print("SOURCE IO:",source_io)
             target_io = str(row["infoobject.1"]).strip().upper()
+            print("TARGET IO:",target_io)
 
             record = {
                 # -------- SOURCE --------
                 "source_field_description": row["description"],
                 "source_field_data_type": row["data type"],
                 "source_field_length": row["length"],
-
+                'source_infoobject_name': row["infoobject"],
+                
                 # -------- TARGET --------
                 "target_column_description": row["description.1"],
                 "target_infoobject_data_type": row["data type.1"],
                 "target_infoobject_length": row["length.1"],
+                'target_infoobject_name': row["infoobject.1"],
 
                 # -------- RULE --------
                 "rule_type": row["rule type"],
@@ -276,16 +329,12 @@ class STTMGeneratingAgentFull:
                 "aggregation": row["aggregation"],
             }
 
-            # ✅ Index by SOURCE InfoObject
-            if source_io and source_io != "NAN":
-                mapping[source_io] = record
+            # ✅ Index by SOURCE InfoObject (APPEND, not overwrite)
+            if source_io != "NAN" or  target_io != "NAN":
+                mapping[source_io].append(record)
 
-            # ✅ ALSO index by TARGET InfoObject
-            if target_io and target_io != "NAN":
-                mapping[target_io] = record
-
-
-        return mapping
+        print("Initial mapping loaded:",dict(mapping))
+        return dict(mapping)
 
 
     # ---------------------------
@@ -487,28 +536,28 @@ class STTMGeneratingAgentFull:
     # Enrich a fallback row using initial mapping (if present)
     # ---------------------------
 
-    def _extract_source_column(self, expression: str) -> Optional[str]:
-        """
-        Extract column name from expressions like:
-        "TABLE".COL AS "ALIAS"
-        TABLE.COL
-        COL
-        """
-        if not expression:
-            return None
+    # def _extract_source_column(self, expression: str) -> Optional[str]:
+    #     """
+    #     Extract column name from expressions like:
+    #     "TABLE".COL AS "ALIAS"
+    #     TABLE.COL
+    #     COL
+    #     """
+    #     if not expression:
+    #         return None
 
-        expr = expression.upper()
+    #     expr = expression.upper()
 
-        # Remove AS alias
-        if " AS " in expr:
-            expr = expr.split(" AS ")[0]
+    #     # Remove AS alias
+    #     if " AS " in expr:
+    #         expr = expr.split(" AS ")[0]
 
-        # Remove table prefix
-        if "." in expr:
-            expr = expr.split(".")[-1]
+    #     # Remove table prefix
+    #     if "." in expr:
+    #         expr = expr.split(".")[-1]
 
-        # Remove quotes
-        return expr.replace('"', '').strip()
+    #     # Remove quotes
+    #     return expr.replace('"', '').strip()
     def _enrich_from_initial(self, fallback: STTMRow) -> STTMRow:
         if not self.initial_map:
             print("❌ [STTM] Initial mapping not loaded")
@@ -520,28 +569,34 @@ class STTMGeneratingAgentFull:
         if fallback.rule_type == "DIRECT" and fallback.source_field:
             raw_key = fallback.source_field
         else:
-            # ✅ ROUTINE / FORMULA → enrich using TARGET InfoObject
             raw_key = fallback.target_infoobject_column_name
 
         if not raw_key:
             print("⚠ No enrichment key available")
             return fallback
 
-        # Normalize lookup key
         key = raw_key.split(".")[-1].strip().upper()
 
         print("\n================ STTM ENRICH DEBUG ================")
         print(f"🔍 Lookup key           : {key}")
 
-        row = self.initial_map.get(key)
+        rows = self.initial_map.get(key)
 
-        if not row:
+        if not rows:
             print("❌ Mapping found        : NO")
-            print("==================================================")
             return fallback
 
-        print("✅ Mapping found        : YES")
+        idx = self.lookup_counter[key]
 
+        if idx >= len(rows):
+            idx = len(rows) - 1  # safe fallback
+
+        row = rows[idx]
+        self.lookup_counter[key] += 1
+
+        print(f"✅ Mapping found        : YES (index {idx})")
+        print(fallback,"STTM row before enrichment")
+        print(row,"mapping row used for enrichment")
         # -------- SOURCE --------
         fallback.source_field_description = (
             fallback.source_field_description
