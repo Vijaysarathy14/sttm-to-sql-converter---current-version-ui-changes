@@ -197,7 +197,7 @@ class STTMGeneratingAgentFull:
                 source_field=initial_record.get("source_infoobject_name") if initial_record else None,
                 source_field_data_type=initial_record.get("source_field_data_type") if initial_record else None,
                 source_field_length=initial_record.get("source_field_length") if initial_record else None,
-                aggregation=col.get("aggregation"),
+                aggregation=initial_record.get("aggregation") if initial_record else None,
                 # RULE
                 rule_type=mapping_type,
                 routine_or_formula_logic=routine_or_formula_logic,
