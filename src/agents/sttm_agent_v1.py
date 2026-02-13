@@ -162,10 +162,8 @@ class STTMGeneratingAgentFull:
             # LOOKUP TABLE (PER COLUMN ✅)
             # -------------------------------
             lookup_tables = []
-            print(col.get("abap_routine"),"abap routine in sttm generation")
             print(mapping_type,"mapping type in sttm generation")
             if mapping_type == "ROUTINE":
-                print("INSIDE ROUTINE TYPE")
                 lookup_tables = self._extract_lookup_tables_from_abap(
                     col["abap_routine"]
                 )
@@ -243,8 +241,9 @@ class STTMGeneratingAgentFull:
                     return field_expression
 
                 parts = []
-
+                print(routine_context,"routine context in append routines to logic")
                 if routine_context and routine_context.get("start_routine_sql"):
+                    print(routine_context.get("start_routine_sql"),"start routine sql")
                     parts.append("-- START ROUTINE")
                     parts.append(routine_context["start_routine_sql"])
 
@@ -299,17 +298,14 @@ class STTMGeneratingAgentFull:
         for col in required_cols:
             if col not in df.columns:
                 raise ValueError(f"❌ Required column missing in STTM: {col}")
-
+    
         # ---------- BUILD MAPPING (FIXED) ----------
         mapping = defaultdict(list)
-
+        print(df,"initial mapping df")
         for _, row in df.iterrows():
-
+            print(row["aggregation"],"row in sttm mapping")
             source_io = str(row["infoobject"]).strip().upper()
-            print("SOURCE IO:",source_io)
             target_io = str(row["infoobject.1"]).strip().upper()
-            print("TARGET IO:",target_io)
-
             record = {
                 # -------- SOURCE --------
                 "source_field_description": row["description"],
@@ -328,12 +324,10 @@ class STTMGeneratingAgentFull:
                 "rule_context": row["routine/formula"],
                 "aggregation": row["aggregation"],
             }
-
+            print(record,"record to be added to mapping")
             # ✅ Index by SOURCE InfoObject (APPEND, not overwrite)
             if source_io != "NAN" or  target_io != "NAN":
                 mapping[source_io].append(record)
-
-        print("Initial mapping loaded:",dict(mapping))
         return dict(mapping)
 
 
@@ -517,7 +511,6 @@ class STTMGeneratingAgentFull:
         return None
 
     def _extract_lookup_tables_from_abap(self, abap_code: str) -> List[str]:
-        print("EXTRACT LOOKUP TABLES FROM ABAP",abap_code)
         if not abap_code:
             return []
 
