@@ -52,20 +52,13 @@ class ABAPTranspilerAgent(BaseAgent):
 
         # Initialize Janus components
         self.janus_translator = None
-        self.janus_available = False
+        # self.janus_available = False
 
         # Try to initialize Janus
-        try:
-            self._initialize_janus()
-            self.janus_available = True
-            self.log_info("Janus library initialized successfully")
-        except Exception as e:
-            self.log_error(
-                f"Janus library not available, falling back to LLM: {str(e)}"
-            )
-            self.janus_available = False
+        self.janus_available = True
 
-    def _initialize_janus(self):
+    def _initialize_janus(self,prompt_template="simple_sql"):
+        print(prompt_template,"prompt_template")
         """Initialize Janus translator with configuration based on reference implementation."""
         try:
             import janus.converter.translate as jconverter
@@ -113,9 +106,9 @@ class ABAPTranspilerAgent(BaseAgent):
                 target_language="sql",
                 target_version="4.0.0",
                 splitter_type="ast-strict",
-                refiner_types = [ReflectionRefiner],
+                # refiner_types = [ReflectionRefiner],
                 max_tokens=2024,
-                prompt_templates=["simple_sql"],
+                prompt_templates=prompt_template,
                 context="",
                 max_prompts=5,
             )
@@ -152,6 +145,20 @@ class ABAPTranspilerAgent(BaseAgent):
             logger.info(f"Processing ABAP routine for {input_data}") #Pakka va iruku
             abap_routine = input_data.get("abap_routine") #------------------
             routine_type = input_data.get("routine_type", "FIELD")  # FIELD or START
+            print("ROUTINE TYPE:", routine_type)
+            if routine_type == "START":
+                prompt_template = "simple_sql_start_routine"
+            else:
+                prompt_template = "simple_sql"
+
+            # 🔥 Initialize Janus with correct prompt template
+            if self.janus_available:
+                try:
+                    self._initialize_janus(prompt_template=prompt_template)
+                except Exception as e:
+                    self.log_error(f"Janus initialization failed: {str(e)}")
+                    return {"success": False, "error": str(e)}
+
             target_column = input_data.get("target_column")
 
             if not abap_routine:

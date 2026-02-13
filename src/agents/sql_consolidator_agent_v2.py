@@ -162,7 +162,7 @@ class SQLConsolidatorAgentV2(BaseAgent):
                     # self.log_info(no_update_snippets,"no_update")
                 elif snippet.mapping_type == MappingType.CONSTANT:
                     constant_snippets.append(snippet)
-                    self.log_info(f"NO UPDATE SNIPPET: {snippet}")
+                    # self.log_info(f"NO UPDATE SNIPPET: {snippet}")
             # Get the main source table (should be consistent across snippets)
             main_source_table = self._get_main_source_table(sql_snippets)
 
@@ -218,12 +218,10 @@ class SQLConsolidatorAgentV2(BaseAgent):
             return {"success": False, "error": str(e)}
 
     def _get_main_source_table(self, snippets: List[SQLSnippet]) -> str:
-        self.log_info(f"INSIDE GET MAIN SORUCE TABLE {snippets}")
         """Extract the main source table from snippets."""
         # Look for the most common source_table
         source_tables = [s.source_table for s in snippets if s.source_table]
         if source_tables:
-            self.log_info("INSIDE if source tables")
             # Return the most common source table
             from collections import Counter
 
@@ -625,7 +623,6 @@ class SQLConsolidatorAgentV2(BaseAgent):
             ]
 
             corrected_output = clean_output(self.invoke_llm(messages_fix))
-            self.log_info(f"{prefix} Revised SQL:\n{corrected_output}")
 
             refined_sql = corrected_output
 

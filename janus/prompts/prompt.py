@@ -27,6 +27,7 @@ JSON_OUTPUT = ["evaluate", "document", "document_cloze", "requirements"]
 
 # Directory containing Janus prompt template directories and files
 JANUS_PROMPT_TEMPLATES_DIR = Path(__file__).parent / "templates"
+print(f"JANUS_PROMPT_TEMPLATES_DIR: {JANUS_PROMPT_TEMPLATES_DIR}")
 
 # Filenames expected to be found within the above directory
 SYSTEM_PROMPT_TEMPLATE_FILENAME = "system.txt"
@@ -139,6 +140,7 @@ class PromptEngine(ABC):
                 or a path to a custom directory containing system.txt and human.txt files.
         """
         template_path = JANUS_PROMPT_TEMPLATES_DIR / template_name
+
         try:
             PromptEngine._verify_prompt_template_path(template_path)
         except ValueError:

@@ -78,7 +78,6 @@ class OrchestratorAgent(BaseAgent):
             
         def process_start_routine_node(state: Dict[str, Any]) -> Dict[str, Any]:
             try:
-                print("PROCESS START ROUTINE NODE STATE:", state["sttm_definition"])
                 sttm_def = state["sttm_definition"]
                 start_routine = sttm_def.start_routine
 
@@ -341,22 +340,21 @@ class OrchestratorAgent(BaseAgent):
                 "Rule Type",
                 "Routine/Formula",
                 "Description",
-                "InfoObject",
+                "Data Type.1",
+                "Length.1",
+                "Aggregation",
+                "Target",
                 "InfoObject.1"
             ]
 
             for col in merged_columns:
                 if col in df.columns:
                     df[col] = df[col].ffill()
-
             # ======================================================
             # 🧹 STEP 5: Final safety cleanup
             # ======================================================
             df = df.dropna(how="all").reset_index(drop=True)
             self.logger.info(f"📑 Columns after rename: {df.columns.tolist()}")
-            self.logger.info(f"📑 Data preview:\n{df.head(5)}")
-
-
             df.rename(columns={
                 "InfoObject": "source_infoobject",
                 "InfoObject.1": "target_infoobject",
@@ -437,11 +435,8 @@ class OrchestratorAgent(BaseAgent):
                     "target_column": mapping.target_column,
                     "source_table": mapping.source_table
                 }
-                self.log_info(f"MAPPING ROUTINE: {mapping}")
                 result = self.abap_transpiler.process(input_data)
-                self.log_error(f"abap result: {result}")
             elif mapping.mapping_type == MappingType.NO_UPDATE:
-                self.log_info(f"MAPPING No_updates: {mapping}")
                 input_data = {
                     "target_column": mapping.target_column
                 }
@@ -536,8 +531,6 @@ class OrchestratorAgent(BaseAgent):
             final_state = self.workflow.invoke(initial_state)
 
             self.log_info(f"✅ Workflow completed with status: {final_state.get('status')}")
-            self.log_info(f"🔢 SQL snippets generated: {len(final_state.get('sql_snippets', []))}")
-            self.log_info(f"🧾 STTM rows extracted: {len(final_state.get('sttm_rows', []))}")
 
             # ---------- SUCCESS PATH ----------
             print(final_state,"final state in orchestrator")
