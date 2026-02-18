@@ -157,7 +157,7 @@ Provide validation results and any recommendations for improvement.
                 "recommendations": [],
                 "sql_expression": f"{source_table}.{source_column} AS {target_column}"
             }
-
+        
     def batch_process(self, mappings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """
         Process multiple direct mappings in batch.

@@ -83,9 +83,7 @@ LEFT JOIN ITAB
 --------------------------------------------------
 
 2) Priority Lookup (Same Table)
-
 If ABAP performs sequential READ TABLE on the SAME table with IF/ELSE:
-
 READ TABLE ITAB WITH KEY A = X.
 IF FOUND.
   RESULT = ITAB.B.
@@ -93,7 +91,6 @@ ELSE.
   READ TABLE ITAB WITH KEY C = Y.
   RESULT = ITAB.B.
 ENDIF.
-
 SQL MUST:
 
 - LEFT JOIN ITAB as PRIMARY lookup on A = X
