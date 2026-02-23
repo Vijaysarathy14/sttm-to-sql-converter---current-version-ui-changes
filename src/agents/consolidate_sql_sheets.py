@@ -7,7 +7,7 @@ class ConsolidatedSheetAgent:
     def __init__(self, excel_path: str, execution_order: List[str], invoke_llm=None):
 
         if not invoke_llm:
-            raise ValueError("invoke_llm must be provided")
+            raise ValueError("invoke_llm must be provided to ConsolidatedSheetAgent")
 
         self.excel_path = excel_path
         self.invoke_llm = invoke_llm
