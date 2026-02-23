@@ -11,6 +11,8 @@ TRANSFORMATION CONTEXT
 - Do NOT merge with FIELD ROUTINE logic.
 - Do NOT assume downstream joins.
 - The SQL must stand alone as a reusable dataset.
+- ABAP execution order must be preserved strictly.
+- SQL must preserve ABAP semantic behavior exactly.
 
 ==================================================
 SCOPE OF CONVERSION
@@ -22,21 +24,79 @@ Convert ONLY:
 - SELECT SINGLE
 - FOR ALL ENTRIES
 - READ TABLE ... WITH KEY (lookup semantics only)
+- CASE / IF logic ONLY when it affects lookup priority or existence gating
 
 Ignore completely:
 
 - DATA declarations
 - CLEAR
 - LOOP / ENDLOOP
-- IF / ELSE procedural control flow (except lookup priority semantics)
 - FORM / METHOD wrappers
 - PERFORM
 - MOVE
 - WRITE
 - APPEND
-- SY-SUBRC (never generate it)
+- SY-SUBRC (never generate it explicitly)
 
 If no SELECT-equivalent logic exists, return nothing.
+
+==================================================
+ABAP SEMANTIC PRESERVATION RULES (MANDATORY)
+==================================================
+
+1) ABAP "IS INITIAL"
+
+ABAP:
+IF FIELD IS INITIAL.
+
+SQL MUST translate to:
+
+COALESCE(FIELD, '') = ''
+
+Never use:
+FIELD IS NULL
+
+Because ABAP INITIAL includes:
+- NULL
+- empty string
+- zero-equivalent
+
+--------------------------------------------------
+
+2) ABAP "FIELD <> SPACE"
+
+Translate to:
+
+COALESCE(FIELD, '') <> ''
+
+--------------------------------------------------
+
+3) ABAP Offset Extraction
+
+ABAP:
+FIELD+4(2)
+
+SQL:
+SUBSTR(FIELD, 5, 2)
+
+(ABAP offset is 0-based, SQL is 1-based)
+
+--------------------------------------------------
+
+4) Scalar Guarantee (CRITICAL)
+
+START ROUTINE must always return rows.
+Never drop rows due to WHERE filtering.
+
+If lookup may not return rows:
+
+- Use LEFT JOIN
+- Use CASE WHEN EXISTS(...)
+- Use COALESCE(..., '')
+
+SQL must always return deterministic scalar-equivalent results.
+
+Dropping rows is a failure.
 
 ==================================================
 IDENTIFIER NORMALIZATION (STRICT)
@@ -47,6 +107,8 @@ IDENTIFIER NORMALIZATION (STRICT)
 - Use only identifiers explicitly present in ABAP
 - Never invent tables, columns, or aliases
 - Do NOT use generic aliases like T1, T2, X, SUBQ
+- Do NOT hardcode literal placeholders
+- Never replace variables with string literals
 
 ==================================================
 EXECUTION ORDER PRESERVATION (CRITICAL)
@@ -66,6 +128,9 @@ Then:
 - Do NOT detach dependent lookups.
 - Do NOT convert dependent lookups into independent subqueries.
 - Preserve dependency strictly through JOIN chaining.
+- Dependency must flow left to right.
+
+Breaking dependency chain is a failure.
 
 ==================================================
 READ TABLE CONVERSION RULES
@@ -83,7 +148,8 @@ LEFT JOIN ITAB
 --------------------------------------------------
 
 2) Priority Lookup (Same Table)
-If ABAP performs sequential READ TABLE on the SAME table with IF/ELSE:
+
+ABAP:
 READ TABLE ITAB WITH KEY A = X.
 IF FOUND.
   RESULT = ITAB.B.
@@ -91,29 +157,29 @@ ELSE.
   READ TABLE ITAB WITH KEY C = Y.
   RESULT = ITAB.B.
 ENDIF.
+
 SQL MUST:
 
 - LEFT JOIN ITAB as PRIMARY lookup on A = X
 - LEFT JOIN ITAB as FALLBACK lookup on C = Y
-- Use COALESCE(PRIMARY.B, FALLBACK.B) in SELECT
+- Use COALESCE(PRIMARY.B, FALLBACK.B, '') in SELECT
 - Preserve strict ABAP priority order
 
 STRICT RULES:
 
 - Never use OR in WHERE clause to simulate fallback
-- Never use UNION for fallback
+- Never use UNION/UNION ALL for fallback
 - Never use NOT EXISTS for fallback
 - Never move fallback logic into WHERE clause
 - Fallback conditions must exist only in JOIN clauses
-- COALESCE must appear only in SELECT, never inside JOIN conditions
+- COALESCE must appear only in SELECT
 - The same table must be joined twice with different aliases
 
 --------------------------------------------------
 
 3) Dependent Lookup Across Tables
 
-If ABAP:
-
+ABAP:
 READ TABLE T_CUSTOMER INTO XCUST.
 READ TABLE T_CUSMAT WITH KEY CUSTOMER = XCUST-CUSTOMER.
 
@@ -124,6 +190,20 @@ LEFT JOIN T_CUSMAT
   ON T_CUSMAT.CUSTOMER = T_CUSTOMER.CUSTOMER
 
 Never break the dependency chain.
+
+--------------------------------------------------
+
+
+
+
+STRICT RULES:
+
+- EXISTS must check the exact READ TABLE key condition.
+- EXISTS must not contain fallback logic.
+- Do NOT simulate gating using WHERE filtering.
+- Do NOT drop rows if lookup fails.
+- Do NOT convert gating into OR logic.
+- Do NOT eliminate gating if ABAP branches on sy-subrc.
 
 ==================================================
 FOR ALL ENTRIES
@@ -153,6 +233,7 @@ JOIN RULES
 - Do NOT use NOT EXISTS for fallback
 - Do NOT use LIMIT
 - Do NOT collapse IF/ELSE into OR logic
+- Do NOT eliminate JOIN dependency chains
 
 ==================================================
 PROJECTION RULE (ZERO TOLERANCE)
@@ -165,6 +246,7 @@ The SELECT clause MUST include:
 - All columns referenced in JOIN conditions
 - All lookup keys
 - All external structure fields used in conditions
+- All intermediate dependency fields
 
 Missing any referenced column is a failure.
 
@@ -203,7 +285,27 @@ OUTPUT RULES
 - No invented logic
 - No dummy columns
 - SQL must be production-ready
+- Must not drop rows compared to ABAP behavior
+- Must preserve lookup priority exactly
 
+NO SYNTHETIC SOURCE RULE (CRITICAL)
+  Never invent placeholder table names such as:
+
+    1.YOUR_TABLE
+    2.your_table_name
+    3.YOUR_TABLE_NAME
+    4.SOURCE_TABLE
+    5.DUAL
+    6.DUMMY
+
+Never generate a FROM clause if ABAP does not reference a table.
+
+If logic is purely CASE-based and references only existing projected fields, generate SELECT without FROM.
+Do NOT create synthetic driving datasets.
+Do NOT fabricate table names to satisfy SQL syntax.
+If no table is referenced in ABAP, SQL must be:
+SELECT <expressions only> without FROM.
+Generating invented table names is a failure.
 ==================================================
 
 Convert the following ABAP code strictly according to the above rules:

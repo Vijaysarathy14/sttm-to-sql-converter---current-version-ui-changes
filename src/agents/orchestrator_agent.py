@@ -7,10 +7,12 @@ from typing import Dict, List, Any, Optional
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.graph import StateGraph
 from langgraph.graph.message import add_messages
+
 import sys
+
 import os
 sys.path.append(os.path.join(os.path.dirname(__file__), '../..'))
-# from src.agents.consolidate_sql_sheets import ConsolidatedSheetAgent
+from src.agents.consolidate_sql_sheets import ConsolidatedSheetAgent
 from src.agents.sttm_agent_v1 import STTMGeneratingAgentFull
 from src.core.base_agent import BaseAgent
 from src.core.models import STTMMapping, STTMDefinition, MappingType, SQLSnippet, ConsolidatedSQL
@@ -34,6 +36,7 @@ class OrchestratorAgent(BaseAgent):
             agent_id="orchestrator",
             description="Manages STTM to SQL conversion workflow, delegating tasks and consolidating results"
         )
+
         # Initialize specialist agents (import here to avoid circular imports)
         from src.agents.direct_mapper_agent import DirectMapperAgent
         from src.agents.formula_agent import FormulaAgent
@@ -42,16 +45,15 @@ class OrchestratorAgent(BaseAgent):
         from src.agents.abap_transpiler_agent import ABAPTranspilerAgent
         from src.agents.sql_consolidator_agent_v2 import SQLConsolidatorAgentV2
         from src.agents.sttm_agent_v1 import STTMGeneratingAgentFull
-        # from src.agents.consolidate_sql_sheets import ConsolidatedSheetAgent
+        # from src.agents.consolidate_sql_sheets import ConsolidatedSheetAgen
         self.direct_mapper = DirectMapperAgent()
         self.no_update_agent = NoUpdateAgent()
         self.constant_agent = ConstantAgent()
         self.formula_agent = FormulaAgent()
         self.abap_transpiler = ABAPTranspilerAgent()
         self.sql_consolidator = SQLConsolidatorAgentV2()
-        # self.consolidate_sql_sheets = ConsolidatedSheetAgent()
         self.sttm_agent = STTMGeneratingAgentFull(initial_mapping_path=None)
-        # Create the workflow graph
+                # Create the workflow graph
         self.workflow = self._create_workflow()
     def _create_workflow(self) -> StateGraph:
         """Create the LangGraph workflow for orchestration."""
@@ -282,6 +284,15 @@ class OrchestratorAgent(BaseAgent):
                 # ---------- WRITE EXCEL ----------
                 output_dir = os.path.dirname(sttm_path)
                 excel_path = os.path.join(output_dir, f"{sheet_name}_sttm.xlsx")
+                # execution_order = self.execution_order
+                # print(execution_order,"execution order in generate sttm node")
+                # agent = ConsolidatedSheetAgent(
+                #     excel_path,
+                #     execution_order
+                # )
+                # # consolidation_agent = ConsolidatedSheetAgent(excel_path)
+                # final_df=agent.generate_consolidated_sheet()
+                # print(final_df,"final df in generate sttm node")
                 self.sttm_agent.write_excel_single(sttm_rows, excel_path)
                 # ---------- 🔑 STORE OUTPUT ----------
                 state["sttm_rows"] = sttm_rows
@@ -438,6 +449,129 @@ class OrchestratorAgent(BaseAgent):
         except Exception:
             self.logger.exception("❌ STTM parsing error")
             raise
+#     def validate_field_routine_sql(
+#     self,
+#     state: Dict[str, Any],
+#     invoke_llm,
+#     log_info=print,
+#     max_iterations: int = 10
+# ) -> Dict[str, Any]:
+
+#         import json
+#         import re
+#         import sqlglot
+
+#         def clean_output(text: str) -> str:
+#             text = text.strip()
+#             return re.sub(r"```(?:sql|json)?", "", text).replace("```", "").strip()
+
+#         refined_sql = state.get("field_sql")
+
+#         if not refined_sql:
+#             state["status"] = "error"
+#             state["errors"] = state.get("errors", []) + ["No field_sql found"]
+#             return state
+
+#         state["validation_history"] = []
+#         iteration = 0
+
+#         while iteration < max_iterations:
+#             iteration += 1
+#             log_info(f"[field_validator] Iteration {iteration}/{max_iterations}")
+
+#             # 1️⃣ Syntax Check (expression mode)
+#             try:
+#                 sqlglot.parse_one(f"SELECT {refined_sql}", read="tsql")
+#                 syntax_score = 25
+#                 syntax_ok = True
+#             except Exception as e:
+#                 syntax_score = 0
+#                 syntax_ok = False
+#                 log_info(f"[field_validator] Syntax error: {e}")
+
+#             # 2️⃣ LLM Semantic Validation
+#             system_prompt = """
+#     You are a Senior SAP BW Field Routine SQL validator.
+
+#     Validate the SQL expression generated from ABAP field routine.
+
+#     Rules:
+#     1. Must be valid Spark SQL expression.
+#     2. Must preserve ABAP IF/ELSE logic → CASE WHEN.
+#     3. SELECT SINGLE must be scalar subquery.
+#     4. Fallback must use COALESCE.
+#     5. No loops or procedural constructs.
+#     6. Must only compute ONE target column.
+
+#     Return JSON ONLY:
+#     If valid:
+#     {"status":"LGTM","semantic_score":75}
+
+#     If invalid:
+#     {"status":"FIX","fix_plan":"<explain required changes>","semantic_score":<0-74>}
+#     """
+
+#             messages = [
+#                 SystemMessage(content=system_prompt),
+#                 HumanMessage(content=f"Expression:\n{refined_sql}")
+#             ]
+
+#             response = clean_output(invoke_llm(messages))
+
+#             try:
+#                 feedback = json.loads(response)
+#             except:
+#                 feedback = {
+#                     "status": "FIX",
+#                     "fix_plan": "Invalid JSON from validator",
+#                     "semantic_score": 0
+#                 }
+
+#             semantic_score = feedback.get("semantic_score", 0)
+
+#             total_accuracy = syntax_score + semantic_score
+
+#             state["validation_history"].append({
+#                 "iteration": iteration,
+#                 "syntax_score": syntax_score,
+#                 "semantic_score": semantic_score,
+#                 "total_accuracy": total_accuracy,
+#                 "status": feedback.get("status")
+#             })
+
+#             log_info(f"[field_validator] Accuracy: {total_accuracy}%")
+
+#             if feedback.get("status") == "LGTM":
+#                 break
+
+#             # 3️⃣ Apply Fix
+#             fix_prompt = """
+#     You are a SQL rewriting assistant.
+
+#     Apply ONLY the FIX PLAN to this SQL expression.
+
+#     Rules:
+#     - Do not invent columns.
+#     - Preserve ABAP logic.
+#     - Return ONLY corrected SQL expression.
+#     """
+
+#             fix_messages = [
+#                 SystemMessage(content=fix_prompt),
+#                 HumanMessage(
+#                     content=f"Original:\n{refined_sql}\n\nFIX PLAN:\n{feedback.get('fix_plan','')}"
+#                 )
+#             ]
+
+#             refined_sql = clean_output(invoke_llm(fix_messages))
+#             state["field_sql"] = refined_sql
+
+#         state["field_sql"] = refined_sql
+#         state["field_validation_score"] = total_accuracy
+#         state["iterations"] = iteration
+
+#         return state
+
     def _process_single_mapping(self, mapping: STTMMapping) -> Optional[SQLSnippet]:
         """Process a single mapping using the appropriate specialist agent."""
         try:
@@ -460,7 +594,33 @@ class OrchestratorAgent(BaseAgent):
                     "target_column": mapping.target_column,
                     "source_table": mapping.source_table
                 }
+
                 result = self.abap_transpiler.process(input_data)
+                print(result, "Result from ABAP transpiler in orchestrator")
+
+                # if result.get("success"):
+
+                #     # ---------------------------
+                #     # 🔎 Field Routine Validation
+                #     # ---------------------------
+                #     state = {
+                #         "field_sql": result["sql_expression"]
+                #     }
+
+                #     state = self.validate_field_routine_sql(
+                #         state=state,
+                #         invoke_llm=self.invoke_llm,
+                #         log_info=self.log_info,
+                #         max_iterations=10
+                #     )
+
+                #     # Replace with validated SQL
+                #     result["sql_expression"] = state["field_sql"]
+                #     print(result["sql_expression"], "Validated SQL expression for field routine")
+                #     # Attach validation metadata
+                #     result["validation_score"] = state.get("field_validation_score")
+                #     result["validation_history"] = state.get("validation_history")
+
             elif mapping.mapping_type == MappingType.NO_UPDATE:
                 input_data = {
                     "target_column": mapping.target_column

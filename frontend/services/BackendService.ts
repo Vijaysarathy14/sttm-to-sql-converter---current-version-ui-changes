@@ -162,6 +162,28 @@ class BackendService {
     return res.json();
   }
 
+  async setExecutionOrder(
+  sessionId: string,
+  executionOrder: string[]
+): Promise<{ success: boolean }> {
+
+  const res = await fetch(`${BACKEND_URL}/set-execution-order`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      session_id: sessionId,
+      execution_order: executionOrder
+    })
+  });
+
+  if (!res.ok) {
+    const err = await res.json();
+    throw new Error(err.error || "Failed to set execution order");
+  }
+
+  return res.json();
+}
+
   /* ---------- Result ---------- */
 
   async getResult(sessionId: string): Promise<ProcessingResult> {

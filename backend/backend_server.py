@@ -23,7 +23,6 @@ from fastapi.responses import FileResponse
 import threading
 import tempfile
 import time
-
 # Add the src directory to the path to import our agents
 
 # Project root = /app inside Docker
@@ -79,6 +78,9 @@ class ProcessingSession:
         self.sttm_file = None
         self.abap_files = []
         self.original_sttm_excel = None
+        self.execution_order = []
+        self.invoke_llm = None   # ✅ ADD THIS
+
 
     def add_log(self, message: str, level: str = "INFO"):
         """Add a log entry with timestamp."""
@@ -511,26 +513,24 @@ from flask import send_file, jsonify
 
 @app.route("/download_excel_workbook/<session_id>", methods=["GET"])
 def download_excel_workbook(session_id):
-
     if session_id not in active_sessions:
         return jsonify({"error": "Session not found"}), 404
-
+    from src.agents.consolidate_sql_sheets import ConsolidatedSheetAgent
     session = active_sessions[session_id]
-
     if session.status != "completed" or not session.result:
         return jsonify({"error": "Processing not completed"}), 400
 
     json_content = session.result.get("json_content", {})
     orchestrator_results = json_content.get("orchestrator_state", {}).get("results", {})
-    all_results = json_content.get("results", {})
 
+    
     # =====================================================
-    # 1️⃣ LOAD ORIGINAL EXCEL (for diagrams & non-trans sheets)
+    # 1️⃣ LOAD ORIGINAL EXCEL (for diagrams & ignored sheets)
     # =====================================================
     consolidated_wb = load_workbook(session.original_sttm_excel)
 
     # =====================================================
-    # 2️⃣ REMOVE ORIGINAL TRANSFORMATION INPUT SHEETS
+    # 2️⃣ REMOVE ORIGINAL TRANSFORMATION SHEETS
     # =====================================================
     for sheet_name in list(consolidated_wb.sheetnames):
         normalized = sheet_name.strip().lower()
@@ -544,6 +544,7 @@ def download_excel_workbook(session_id):
         excel_outputs = file_result.get("excel_outputs", {})
 
         for _, excel_path in excel_outputs.items():
+
             if not os.path.exists(excel_path):
                 continue
 
@@ -553,7 +554,7 @@ def download_excel_workbook(session_id):
             sheet_name = os.path.basename(excel_path).replace("_sttm.xlsx", "")[:31]
             tgt_ws = consolidated_wb.create_sheet(title=sheet_name)
 
-            # Copy values
+            # Copy cell values
             for row in src_ws.iter_rows():
                 for cell in row:
                     tgt_ws[cell.coordinate].value = cell.value
@@ -563,17 +564,50 @@ def download_excel_workbook(session_id):
                 tgt_ws.merge_cells(str(merged))
 
     # =====================================================
-    # 4️⃣ SAVE CONSOLIDATED WORKBOOK
+    # 4️⃣ SAVE TEMP WORKBOOK BEFORE CONSOLIDATION
     # =====================================================
-    output_path = os.path.join(
+    temp_path = os.path.join(
         tempfile.gettempdir(),
         f"{session_id}_ALL_STTM.xlsx"
     )
 
-    consolidated_wb.save(output_path)
+    consolidated_wb.save(temp_path)
 
+    # =====================================================
+    # 5️⃣ RUN CONSOLIDATED SHEET AGENT (FINAL STEP)
+    # =====================================================
+    execution_order = session.execution_order
+
+    if not execution_order:
+        return jsonify({"error": "Execution order not set"}), 400
+
+    try:
+        print("🔥 Running ConsolidatedSheetAgent before download")
+        print(temp_path,"temp path in download excel")
+        print(execution_order,"execution order in download excel")
+
+        from src.services.llm_service import llm_service
+        print("🔥 llm_service in download_excel_workbook:", llm_service)
+        
+        consolidator = ConsolidatedSheetAgent(
+            excel_path=temp_path,
+            execution_order=execution_order,
+            invoke_llm=llm_service.invoke
+        )
+
+        consolidator.generate_consolidated_sheet()
+
+        print("✅ Consolidated sheet generated successfully")
+
+    except Exception as e:
+        print(f"❌ Consolidation failed: {e}")
+        return jsonify({"error": f"Consolidation failed: {str(e)}"}), 500
+
+    # =====================================================
+    # 6️⃣ RETURN FINAL FILE
+    # =====================================================
     return send_file(
-        output_path,
+        temp_path,
         as_attachment=True,
         download_name="STTM_All.xlsx",
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -798,6 +832,21 @@ def get_logs(session_id):
     )
 
 
+@app.route("/set-execution-order", methods=["POST"])
+def set_execution_order():
+
+    data = request.get_json()
+    session_id = data.get("session_id")
+    execution_order = data.get("execution_order", [])
+
+    if session_id not in active_sessions:
+        return jsonify({"error": "Session not found"}), 404
+
+    active_sessions[session_id].execution_order = execution_order
+
+    print("🔥 Execution order received:", execution_order)
+
+    return jsonify({"success": True})
 
 
 @app.route("/result/<session_id>", methods=["GET"])

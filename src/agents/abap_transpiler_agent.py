@@ -280,6 +280,7 @@ class ABAPTranspilerAgent(BaseAgent):
             result = self._transpile_with_janus(
                 abap_code, target_column, source_table
             )
+            print(result,"Result from Janus transpilation")
             if result.get("success"):
                 self.log_info(f"Janus conversion successful for {target_column}")
                 result["chosen_method"] = "janus"
@@ -503,10 +504,12 @@ class ABAPTranspilerAgent(BaseAgent):
                     final_result = self._create_subquery_expression(
                         sql_text, target_column, dependencies
                     )
+                    print("FINAL RESULT:", final_result)
                     return {
                         "success": True,
                         "sql_expression": final_result["sql_expression"],
                         "dependencies": final_result["dependencies"],
+                        # "routine_type": "START" if "START" in target_column.upper() else "ROUTINE",
                     }
                 else:
                     return {
@@ -992,6 +995,7 @@ Replace any SOURCE_TABLE or TRAN_STRUCTURE references with {source_table}.
                 target_column = os.path.splitext(filename)[0]
                 input_data = {"abap_routine": abap_file, "target_column": target_column}
                 result = self.process(input_data)
+                print(result,"Result for file:")
                 results[target_column] = result
             return results
         try:

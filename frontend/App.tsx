@@ -6,11 +6,82 @@ import { FileUpload } from './components/FileUpload';
 import { CodeBlock } from './components/CodeBlock';
 import LogDisplay from './components/LogDisplay';
 import ColumnTransformations from './components/ColumnTransformations';
+import "reactflow/dist/style.css";
+
 import backendService, { ProcessingSession, LogEntry, ColumnTransformation } from './services/BackendService';
+import {
+  DndContext,
+  closestCenter,
+  PointerSensor,
+  useSensor,
+  useSensors
+} from "@dnd-kit/core";
+
+import {
+  SortableContext,
+  verticalListSortingStrategy,
+  useSortable,
+  arrayMove
+} from "@dnd-kit/sortable";
+
+import { CSS } from "@dnd-kit/utilities";
+import ReactFlow, {
+  Background,
+  Controls,
+  MiniMap,
+  Node,
+  Edge,
+} from "reactflow";
+
+import "reactflow/dist/style.css";
+
 import { CodeBracketIcon, DownloadIcon, PencilIcon, ChevronDownIcon } from './components/icons';
+
+function SortableItem({
+  id,
+  onRemove,
+}: {
+  id: string;
+  onRemove: (id: string) => void;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition } =
+    useSortable({ id });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  };
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className="bg-slate-100 p-3 rounded mb-2 flex justify-between items-center"
+    >
+      {/* Drag Handle Area */}
+      <div
+        {...attributes}
+        {...listeners}
+        className="cursor-grab flex-1"
+      >
+        {id}
+      </div>
+
+      {/* Remove Button */}
+      <button
+        onClick={() => onRemove(id)}
+        className="ml-4 text-red-600 font-bold hover:text-red-800"
+      >
+        ✕
+      </button>
+    </div>
+  );
+}
+
 
 export const App: React.FC = () => {
     // Main application state
+    const [isConsolidating, setIsConsolidating] = useState(false);
     const [currentStep, setCurrentStep] = useState<AppStep>(AppStep.UPLOAD_STTM);
     const [sessionId, setSessionId] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -39,11 +110,17 @@ export const App: React.FC = () => {
     const [isDownloadMenuOpen, setIsDownloadMenuOpen] = useState(false);
     const downloadMenuRef = useRef<HTMLDivElement>(null);
     const [sqlOutputs, setSqlOutputs] = useState<Record<string, string>>({});
+const [showFlowModal, setShowFlowModal] = useState(false);
+const [selectedSheets, setSelectedSheets] = useState<string[]>([]);
+const [isExecutionConfirmed, setIsExecutionConfirmed] = useState(false);
 
+const sensors = useSensors(
+  useSensor(PointerSensor)
+);
     // Close menu when clicking outside
     useEffect(() => {
         function handleClickOutside(event: MouseEvent) {
-            if (downloadMenuRef.current && !downloadMenuRef.current.contains(event.target as Node)) {
+            if (downloadMenuRef.current && !downloadMenuRef.current.contains(event.target as globalThis.Node)) {
                 setIsDownloadMenuOpen(false);
             }
         }
@@ -151,56 +228,6 @@ useEffect(() => {
 }, [selectedSource, sqlOutputs]);
 
 
-    // const generateSqlFromTransformations = (transforms: ColumnTransformation[]) => {
-    //     if (transforms.length === 0) return '-- No transformations available for the selected sheet.';
-
-    //     const header = `-- Auto-generated SQL Script based on STTM Transformations\nSELECT\n`;
-    //     const body = transforms.map((t, i) => {
-    //         const isLast = i === transforms.length - 1;
-    //         let comments = [];
-            
-    //         if (t.routineLogic) comments.push(`Logic: ${t.routineLogic}`);
-    //         if (t.joiningCondition) comments.push(`Join: ${t.joiningCondition}`);
-    //         if (t.filterCondition) comments.push(`Filter: ${t.filterCondition}`);
-    //         if (t.lookupTableName) comments.push(`Lookup: ${t.lookupTableName}`);
-            
-    //         const commentStr = comments.length > 0 ? ` -- ${comments.join(' | ')}` : '';
-    //         return `    ${t.expression} AS ${t.columnName}${isLast ? '' : ','}${commentStr}`;
-    //     }).join('\n');
-        
-    //     const footer = `\nFROM SOURCE_TABLE`; 
-    //     return header + body + footer;
-    // };
-
-    // // Effect to regenerate SQL whenever columnTransformations or selectedSource changes
-    // useEffect(() => {
-    //     // If there are no transformations, do nothing (or clear SQL)
-    //     if (columnTransformations.length === 0) {
-    //         setGeneratedSql('');
-    //         return;
-    //     }
-
-    //     // Determine the effective source to use
-    //     let activeSource = selectedSource;
-    //     if (!activeSource) {
-    //         // Fallback: try to find the first available source
-    //         const sources = Array.from(new Set(columnTransformations.map(t => t.sourceName).filter(Boolean))).sort();
-    //         if (sources.length > 0) {
-    //             activeSource = sources[0];
-    //         }
-    //     }
-
-    //     if (!activeSource) {
-    //          setGeneratedSql('-- No valid sheet selected or available.');
-    //          return;
-    //     }
-
-    //     const filteredTransforms = columnTransformations.filter(t => t.sourceName === activeSource);
-        
-    //     const newSql = generateSqlFromTransformations(filteredTransforms);
-    //     setGeneratedSql(newSql);
-
-    // }, [columnTransformations, selectedSource]);
     const handleProcessingComplete = async () => {
         if (!sessionId) return;
 
@@ -210,6 +237,12 @@ useEffect(() => {
 
             setFullJsonResult(result.full_json);
             setSqlOutputs(result.sql_outputs || {});
+            const sheetNames = Object.keys(result.sql_outputs || {});
+            setSelectedSheets(
+  sheetNames.map((sheet: string) =>
+    sheet.replace(/\.csv$/i, "")
+  )
+);
             console.log('✅ SQL Outputs keys:', Object.keys(result.sql_outputs || {}));
             // Normalize column transformations per sheet
             const sheetTransforms: Record<string, ColumnTransformation[]> = {};
@@ -365,31 +398,6 @@ useEffect(() => {
             setIsLoading(false);
         }
     };
-
-//     const handleUploadAbapAndProcess = async () => {
-//         if (!sessionId) {
-//             setError('No active session. Please start over.');
-//             return;
-//         }
-
-//         setIsLoading(true);
-//         setError(null);
-
-//         try {
-//             // Upload ABAP files if any
-//             if (abapFiles.length > 0) {
-//                 await backendService.uploadAbapFiles(abapFiles, sessionId);
-//             }
-
-//             // Start processing
-//             await startProcessing(sessionId);
-//         } catch (error: any) {
-//             setError(error.message);
-//         } finally {
-//             setIsLoading(false);
-//         }
-//     };
-
     const startProcessing = async (sessionIdToUse: string) => {
         try {
             setCurrentStep(AppStep.PROCESSING);
@@ -525,7 +533,9 @@ const handleDownloadExcelWorkbook = async () => {
         setIsDownloadMenuOpen(false);
         setSelectedSource(''); // Reset source filter
     };
-
+      const cleanedSelectedSheets = selectedSheets.map(sheet =>
+  sheet.replace(/\.csv$/i, "")
+);
     const renderStepContent = () => {
         switch (currentStep) {
             case AppStep.UPLOAD_STTM:
@@ -569,59 +579,7 @@ const handleDownloadExcelWorkbook = async () => {
                         </button>
                     </div>
                 );
-//             case AppStep.UPLOAD_ABAP:
-//                 return (
-//                     <div className="w-full max-w-lg mx-auto">
-//                         <h2 className="text-xl font-semibold text-slate-800 mb-2 text-center">Upload ABAP Routines</h2>
-//                         <p className="text-slate-600 mb-4 text-center">
-//                             Upload any ABAP routine files (.abap or .txt) that are referenced in your STTM mapping.
-//                         </p>
 
-//                         <div className="bg-blue-50 border-l-4 border-blue-500 text-blue-800 p-4 rounded-r-lg mb-6">
-//                             <h4 className="font-bold">ABAP Files (Optional)</h4>
-//                             <p className="text-sm mt-1">
-//                                 Upload ABAP files if your STTM contains routine-based transformations.
-//                                 You can skip this step if you only have direct mappings and formulas.
-//                             </p>
-//                         </div>
-
-//                         <FileUpload
-//                             onFilesUpload={handleAbapUpload}
-//                             acceptedTypes=".abap,.txt"
-//                             allowMultiple={true}
-//                             title="ABAP Files (.abap, .txt)"
-//                             description="You can select multiple files"
-//                         />
-
-//                         {uploadedAbapNames.length > 0 && (
-//                             <div className="mt-4 p-3 bg-green-100 border border-green-400 text-green-700 rounded-lg">
-//                                 <p className="text-sm font-semibold">✅ {uploadedAbapNames.length} ABAP files ready:</p>
-//                                 <ul className="text-xs mt-1 list-disc list-inside">
-//                                     {uploadedAbapNames.map((name, index) => (
-//                                         <li key={index}>{name}</li>
-//                                     ))}
-//                                 </ul>
-//                             </div>
-//                         )}
-
-//                         <div className="flex space-x-3 mt-6">
-//                             <button
-//                                 onClick={handleUploadAbapAndProcess}
-//                                 disabled={isLoading}
-//                                 className="flex-1 bg-orange-600 text-white font-bold py-3 px-4 rounded-lg hover:bg-orange-700 disabled:bg-slate-400 disabled:cursor-not-allowed transition-colors"
-//                             >
-//                                 {isLoading ? 'Processing...' : 'Generate SQL'}
-//                             </button>
-//                             <button
-//                                 onClick={() => setCurrentStep(AppStep.UPLOAD_STTM)}
-//                                 disabled={isLoading}
-//                                 className="bg-slate-600 text-white font-bold py-3 px-4 rounded-lg hover:bg-slate-700 disabled:bg-slate-400 disabled:cursor-not-allowed transition-colors"
-//                             >
-//                                 Back
-//                             </button>
-//                         </div>
-//                     </div>
-//                 );
             case AppStep.PROCESSING:
                 return (
                     <div className="w-full max-w-4xl mx-auto">
@@ -660,10 +618,25 @@ const handleDownloadExcelWorkbook = async () => {
                             </p>
 
                             <div className="flex justify-center space-x-4 mb-8">
+                                                    <button
+                          onClick={() => {
+    setIsExecutionConfirmed(false); // 🔒 lock again
+    setShowFlowModal(true);
+  }}
+                        className="bg-purple-600 text-white font-bold py-2 px-6 rounded-lg hover:bg-purple-700 transition-colors h-12"
+                    >
+                        View Transformation to consolidate SQL
+                    </button>
                                 <div className="relative" ref={downloadMenuRef}>
                                     <button
                                         onClick={() => setIsDownloadMenuOpen(!isDownloadMenuOpen)}
-                                        className="inline-flex items-center bg-orange-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-orange-700 transition-colors shadow-sm text-sm h-12"
+                                        disabled={!isExecutionConfirmed}
+          className={`px-4 py-2 rounded ${
+            isExecutionConfirmed
+              ? "inline-flex items-center bg-orange-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-orange-700 transition-colors shadow-sm text-sm h-12"
+              : " inline-flex items-center bg-gray-300 py-2 px-4 rounded-lg text-gray-500 cursor-not-allowed text-sm h-12"
+          }`}
+
                                     >
                                         <DownloadIcon className="w-4 h-4 mr-2" />
                                         Download Results
@@ -802,6 +775,159 @@ const handleDownloadExcelWorkbook = async () => {
                                 </div>
                             </div>
                         </div>
+{showFlowModal && (
+  <div className="fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center z-50">
+    
+    {/* Loader Overlay */}
+    {isConsolidating && (
+      <div className="absolute inset-0 bg-white bg-opacity-70 flex flex-col justify-center items-center z-50">
+        <div className="animate-spin rounded-full h-16 w-16 border-t-4 border-orange-500 border-solid mb-4"></div>
+        <p className="text-lg font-semibold text-gray-700">
+          Consolidating SQL... Please wait
+        </p>
+      </div>
+    )}
+
+    <div className="bg-white w-[90%] h-[85vh] p-6 rounded-xl shadow-2xl relative flex flex-col">
+
+      {/* ===== Header ===== */}
+      <div className="flex justify-between items-center mb-4 border-b pb-3">
+        <h3 className="text-xl font-semibold">
+          Select Sheets for Transformation Flow
+        </h3>
+
+        {/* ❌ Close Button */}
+        <button
+          onClick={() => setShowFlowModal(false)}
+          className="text-gray-500 hover:text-red-600 text-2xl font-bold"
+        >
+          &times;
+        </button>
+      </div>
+
+      {/* ===== Content Area (Flex Left/Right) ===== */}
+      <div className="flex flex-1 gap-6 overflow-hidden">
+
+        {/* ===== LEFT: Drag & Order ===== */}
+        <div className="w-1/2 flex flex-col overflow-auto">
+
+          <p className="text-sm text-slate-600 mb-3">
+            Drag sheets to define execution order. Top = First Execution.
+          </p>
+
+          <div className="border rounded-lg p-4 bg-slate-50 flex-1 overflow-auto">
+
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragEnd={(event) => {
+                const { active, over } = event;
+                if (active.id !== over?.id) {
+                  const oldIndex = selectedSheets.indexOf(active.id as string);
+                  const newIndex = selectedSheets.indexOf(over?.id as string);
+                  setSelectedSheets(arrayMove(selectedSheets, oldIndex, newIndex));
+                }
+              }}
+            >
+              <SortableContext
+                items={selectedSheets}
+                strategy={verticalListSortingStrategy}
+              >
+                {selectedSheets.map((sheet, index) => (
+                  <div key={sheet} className="flex items-center mb-2">
+                    <span className="w-8 font-bold text-orange-600">
+                      {index + 1}.
+                    </span>
+
+                    <SortableItem
+                      id={sheet}
+                      onRemove={(id) => {
+                        setSelectedSheets(prev =>
+                          prev.filter(sheet => sheet !== id)
+                        );
+                      }}
+                    />
+                  </div>
+                ))}
+              </SortableContext>
+            </DndContext>
+
+          </div>
+        </div>
+
+        {/* ===== RIGHT: React Flow Graph ===== */}
+        
+        <div className="w-1/2 border rounded-lg bg-white relative">
+          {}
+          {selectedSheets.length > 0 && (
+            <ReactFlow
+              nodes={buildFlowGraph().nodes}
+              edges={buildFlowGraph().edges}
+              fitView
+            >
+              <MiniMap />
+              <Controls />
+              <Background />
+            </ReactFlow>
+          )}
+
+        </div>
+      </div>
+
+      {/* ===== Footer ===== */}
+      <div className="mt-4 text-right border-t pt-4">
+
+        <button
+onClick={async () => {
+  if (!sessionId) return;
+
+  if (selectedSheets.length === 0) {
+    alert("At least one sheet must be selected.");
+    return;
+  }
+
+  try {
+    setIsConsolidating(true);
+
+    const startTime = Date.now();
+
+    await backendService.setExecutionOrder(
+      sessionId,
+      selectedSheets
+    );
+
+    // ✅ Ensure loader shows at least 5 seconds
+    const elapsed = Date.now() - startTime;
+    const remainingTime = 5000 - elapsed;
+
+    if (remainingTime > 0) {
+      await new Promise(resolve => setTimeout(resolve, remainingTime));
+    }
+
+    setIsExecutionConfirmed(true);
+    setShowFlowModal(false);
+
+  } catch (error) {
+    console.error("Execution order error:", error);
+    alert("Failed to set execution order.");
+  } finally {
+    setIsConsolidating(false);
+  }
+}}
+
+          className="bg-green-600 hover:bg-green-700 text-white px-6 py-2 rounded-lg shadow"
+        >
+          Confirm Execution Order
+        </button>
+
+      </div>
+
+    </div>
+  </div>
+)}
+
+                {/* 🔥 END FLOW MODAL 🔥 */}
+
                     </div>
                 );
             default:
@@ -809,6 +935,32 @@ const handleDownloadExcelWorkbook = async () => {
         }
     };
 
+const buildFlowGraph = (): { nodes: Node[]; edges: Edge[] } => {
+  const nodes: Node[] = selectedSheets.map((sheet, index) => ({
+    id: sheet,
+    data: { label: `${index + 1}. ${sheet}` },
+    position: { x: 250, y: index * 120 },
+    style: {
+      background: "#f97316",
+      color: "white",
+      padding: 10,
+      borderRadius: 8,
+      fontWeight: "bold",
+      width: 200,
+      textAlign: "center",
+    },
+  }));
+
+  const edges: Edge[] = selectedSheets.slice(0, -1).map((sheet, index) => ({
+    id: `${sheet}-${selectedSheets[index + 1]}`,
+    source: sheet,
+    target: selectedSheets[index + 1],
+    animated: true,
+    style: { stroke: "#334155", strokeWidth: 2 },
+  }));
+
+  return { nodes, edges };
+};
 
     return (
         <div className="min-h-screen bg-slate-50 text-slate-900 font-sans flex flex-col">
