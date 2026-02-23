@@ -10,9 +10,9 @@ class LLMService:
     def __init__(self):
         self.client = AzureChatOpenAI(
             azure_endpoint=os.getenv("AZURE_OPENAI_ENDPOINT"),
-            azure_deployment=os.getenv("AZURE_OPENAI_DEPLOYMENT"),
+            azure_deployment=os.getenv("VITE_AZURE_OPENAI_DEPLOYMENT_NAME"),
             api_key=os.getenv("AZURE_OPENAI_API_KEY"),
-            api_version=os.getenv("AZURE_OPENAI_API_VERSION"),
+            api_version=os.getenv("OPENAI_API_VERSION"),
             temperature=0
         )
 
